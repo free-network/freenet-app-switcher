@@ -47,6 +47,18 @@ test('parseAppUrl: root vs sub-page', () => {
   assert.ok(!s.samePage({ id: SITE, path: 'a/' }, { id: SITE, path: '' }));
 });
 
+test('moveSite / orderSites', () => {
+  const sites = ['a', 'b', 'c', 'd'].map((id) => ({ id, path: '', name: id }));
+  const ids = (l) => l.map((x) => x.id).join('');
+  assert.equal(ids(s.moveSite(sites, 'a/', 1)), 'bacd');
+  assert.equal(ids(s.moveSite(sites, 'a/', 3)), 'bcda');
+  assert.equal(ids(s.moveSite(sites, 'd/', -9)), 'dabc');
+  assert.equal(ids(s.moveSite(sites, 'x/', 1)), 'abcd');
+  assert.equal(ids(sites), 'abcd'); // not mutated
+  assert.equal(ids(s.orderSites(sites, ['c/', 'a/', 'd/', 'b/'])), 'cadb');
+  assert.equal(ids(s.orderSites(sites, ['d/', 'b/'])), 'dbac');
+});
+
 test('pickIcon', () => {
   const root = `http://h/v1/contract/web/${SITE}/`;
   assert.equal(s.pickIcon([], root), `${root}favicon.ico`);

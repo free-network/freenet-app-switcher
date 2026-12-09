@@ -72,6 +72,28 @@ function appUrl(origin, id, path = '') {
 }
 
 const samePage = (a, b) => a.id === b.id && (a.path || '') === (b.path || '');
+const siteKey = (s) => `${s.id}/${s.path || ''}`;
+
+// Moves the entry with `key` by `delta` places (clamped). Pure.
+function moveSite(sites, key, delta) {
+  const i = sites.findIndex((s) => siteKey(s) === key);
+  if (i < 0) return sites;
+  const j = Math.min(sites.length - 1, Math.max(0, i + delta));
+  const out = sites.slice();
+  out.splice(j, 0, ...out.splice(i, 1));
+  return out;
+}
+
+// Orders `sites` like `keys` (from the dragged DOM order); entries missing
+// from `keys` (e.g. added on another device mid-drag) keep their place at the end.
+function orderSites(sites, keys) {
+  const rank = new Map(keys.map((k, i) => [k, i]));
+  return sites
+    .map((s, i) => [s, rank.has(siteKey(s)) ? rank.get(siteKey(s)) : keys.length + i])
+    .sort((a, b) => a[1] - b[1])
+    .map(([s]) => s);
+}
+
 
 // ---- icons ----
 
@@ -227,7 +249,7 @@ function blobToDataUrl(blob) {
 if (typeof module !== 'undefined') {
   module.exports = {
     DEFAULT_POSITION, BUTTON_SIZE, MARGIN, CORNER_SNAP,
-    base58Decode, isContractId, parseAppUrl, parseContractId, appUrl, samePage, pickIcon,
+    base58Decode, isContractId, parseAppUrl, parseContractId, appUrl, samePage, siteKey, moveSite, orderSites, pickIcon,
     snapToBorder, positionToCss, keyMove, contrastRatio, letterColor,
   };
 }

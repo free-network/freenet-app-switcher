@@ -1,23 +1,39 @@
 import { test as base, chromium, firefox, expect } from '@playwright/test';
 import { withExtension } from 'playwright-webextext';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import net from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 // Built by global setup (build.mjs).
 const DIST = fileURLToPath(new URL('../dist', import.meta.url));
 const EXT = { chromium: path.join(DIST, 'chrome'), firefox: path.join(DIST, 'firefox') };
-const GECKO_ID = JSON.parse(await readFile(path.join(EXT.firefox, 'manifest.json'), 'utf8')).browser_specific_settings.gecko.id;
-// Pinned so the options page has a known moz-extension:// URL.
-const FIREFOX_UUID = '6f0a3b1e-5c2d-4e8f-9a7b-1c2d3e4f5a6b';
+// Firefox Remote Debugging Protocol client (the one playwright-webextext uses
+// to install the add-on). Needed because Playwright's Firefox cannot open or
+// see extension pages: the add-on's moz-extension:// UUID and its tabs are
+// read over RDP instead.
+const rdpRemote = createRequire(import.meta.url)('playwright-webextext/dist/firefox_remote.js');
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.on('error', reject);
+    srv.listen(0, '127.0.0.1', () => {
+      const { port } = srv.address();
+      srv.close(() => resolve(port));
+    });
+  });
+}
 
 export const test = base.extend({
   // One browser profile with the extension per worker (= per browser project).
-  extContext: [
+  browserState: [
     async ({ browserName, headless }, use) => {
       const userDataDir = await mkdtemp(path.join(tmpdir(), `fas-${browserName}-`));
       let ctx;
+      let rdp = null;
       if (browserName === 'chromium') {
         ctx = await chromium.launchPersistentContext(userDataDir, {
           channel: 'chromium',
@@ -25,27 +41,37 @@ export const test = base.extend({
           args: [`--disable-extensions-except=${EXT.chromium}`, `--load-extension=${EXT.chromium}`],
         });
       } else if (browserName === 'firefox') {
+        const port = await freePort();
         ctx = await withExtension(firefox, EXT.firefox).launchPersistentContext(userDataDir, {
           headless,
-          firefoxUserPrefs: { 'extensions.webextensions.uuids': JSON.stringify({ [GECKO_ID]: FIREFOX_UUID }) },
+          args: ['--start-debugger-server', String(port)],
         });
+        rdp = (await rdpRemote.connect(port)).client;
       } else {
         throw new Error(`Playwright cannot load extensions into ${browserName}`);
       }
-      await use(ctx);
+      await use({ ctx, rdp });
+      rdp?.disconnect();
       await ctx.close();
       await rm(userDataDir, { recursive: true, force: true });
     },
     { scope: 'worker' },
   ],
 
+  // Firefox only: RDP client (null in Chromium).
+  rdp: [async ({ browserState }, use) => use(browserState.rdp), { scope: 'worker' }],
+  extContext: [async ({ browserState }, use) => use(browserState.ctx), { scope: 'worker' }],
+
   extBase: [
-    async ({ extContext, browserName }, use) => {
+    async ({ browserState: { ctx, rdp }, browserName }, use) => {
       if (browserName === 'chromium') {
-        const sw = extContext.serviceWorkers()[0] ?? (await extContext.waitForEvent('serviceworker'));
+        const sw = ctx.serviceWorkers()[0] ?? (await ctx.waitForEvent('serviceworker'));
         await use(`chrome-extension://${new URL(sw.url()).host}`);
       } else {
-        await use(`moz-extension://${FIREFOX_UUID}`);
+        const { addons } = await rdp.request('listAddons');
+        const addon = addons.find((a) => a.url === pathToFileURL(EXT.firefox + path.sep).href);
+        if (!addon) throw new Error(`add-on from ${EXT.firefox} is not installed`);
+        await use(addon.manifestURL.replace(/\/manifest\.json$/, ''));
       }
     },
     { scope: 'worker' },

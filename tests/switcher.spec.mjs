@@ -80,7 +80,7 @@ test('add the current app from the panel; its icon comes from inside the app', a
   expect(dataUrlText(await img.getAttribute('src'))).toBe(real);
 });
 
-test('panel closes with Escape and when clicking into the app', async ({ page }) => {
+test('panel closes with Escape and with a click outside it', async ({ page }) => {
   await openApp(page, APPS.site);
   const s = ui(page);
 
@@ -92,8 +92,11 @@ test('panel closes with Escape and when clicking into the app', async ({ page })
 
   await s.button.click();
   await expect(s.panel).toBeVisible();
-  await page.frameLocator('#app').locator('body').click({ position: { x: 5, y: 5 } });
+  // A click over the app (anywhere outside the panel) closes it.
+  await page.mouse.click(20, 20);
   await expect(s.panel).toBeHidden();
+  // ...and only closes it: the next click reaches the app again.
+  await page.frameLocator('#app').locator('body').click({ position: { x: 5, y: 5 } });
 });
 
 test('second app: letter fallback without an icon, then switch apps', async ({ page }) => {
@@ -115,6 +118,38 @@ test('second app: letter fallback without an icon, then switch apps', async ({ p
   await expect(page).toHaveURL(appUrl(APPS.site));
   await expect(page.frameLocator('#app').locator('body')).toBeVisible();
   await expect(ui(page).button).toBeVisible();
+});
+
+test('rearrange tiles by dragging them, and with Shift+arrows', async ({ page }) => {
+  await openApp(page, APPS.atlas);
+  const s = ui(page);
+  await s.button.click();
+  const names = () => s.tiles.locator('.name').allTextContents();
+  await expect.poll(names).toEqual([siteTitle, atlasTitle]);
+
+  // Drag Atlas onto the site's place.
+  const from = await s.tile(atlasTitle).boundingBox();
+  const to = await s.tile(siteTitle).boundingBox();
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 10 });
+  await page.mouse.up();
+  await expect.poll(names).toEqual([atlasTitle, siteTitle]);
+  await expect(page).toHaveURL(appUrl(APPS.atlas)); // the drop did not follow the link
+  await expect(s.panel).toBeVisible();
+
+  // Stored: same order after a reload.
+  await page.reload();
+  await expect(s.button).toBeVisible();
+  await s.button.click();
+  await expect.poll(names).toEqual([atlasTitle, siteTitle]);
+
+  // Keyboard: the focused tile moves and keeps focus.
+  await s.tile(atlasTitle).focus();
+  await page.keyboard.press('Shift+ArrowRight');
+  await expect.poll(names).toEqual([siteTitle, atlasTitle]);
+  await expect(s.tile(atlasTitle)).toBeFocused();
+  await page.keyboard.press('Escape');
 });
 
 test('drag: glued to the border, locks into corners, persists', async ({ page, extContext }) => {
@@ -178,13 +213,32 @@ test('keyboard: Shift+arrows move the button along the border', async ({ page })
   near(b.x, MARGIN + 0.95 * (vp.width - SIZE - 2 * MARGIN));
 });
 
-test('settings: opened from the panel; rename, reorder, colours, reset position', async ({ page, extContext, extBase }) => {
+const SETTINGS_SKIP = 'Playwright cannot open or drive moz-extension:// pages in Firefox; covered in Chromium';
+
+test('the Settings tile opens the settings page', async ({ page, extContext, extBase, browserName, rdp }) => {
   await openApp(page, APPS.site);
   const s = ui(page);
   await s.button.click();
+  const url = `${extBase}/options.html`;
+  if (browserName === 'firefox') {
+    // The tab is invisible to Playwright; Firefox's own tab list shows it.
+    await s.action('Settings').click();
+    await expect.poll(async () => (await rdp.request('listTabs')).tabs.map((t) => t.url)).toContain(url);
+    return;
+  }
   const [opts] = await Promise.all([extContext.waitForEvent('page'), s.action('Settings').click()]);
   await opts.waitForLoadState();
-  expect(opts.url()).toBe(`${extBase}/options.html`);
+  expect(opts.url()).toBe(url);
+  await expect(opts.locator('h1')).toHaveText('Freenet App Switcher');
+  await opts.close();
+});
+
+test('settings: rename, reorder, colours, reset position', async ({ page, extContext, extBase, browserName }) => {
+  test.skip(browserName === 'firefox', SETTINGS_SKIP);
+  await openApp(page, APPS.site);
+  const s = ui(page);
+  const opts = await extContext.newPage();
+  await opts.goto(`${extBase}/options.html`);
 
   const rows = opts.locator('#sites li');
   await expect(rows).toHaveCount(2);
@@ -226,7 +280,8 @@ test('settings: opened from the panel; rename, reorder, colours, reset position'
   await opts.close();
 });
 
-test('settings: add by URL with validation, uploaded icon wins, remove prunes', async ({ page, extBase }) => {
+test('settings: add by URL with validation, uploaded icon wins, remove prunes', async ({ page, extBase, browserName }) => {
+  test.skip(browserName === 'firefox', SETTINGS_SKIP);
   const opts = page;
   await opts.goto(`${extBase}/options.html`);
   const err = opts.locator('#add-error');
@@ -298,14 +353,22 @@ test('remove the current app from the panel', async ({ page }) => {
   const s = ui(page);
   await s.button.click();
   await expect(s.tile(atlasTitle)).toBeVisible();
+  const before = await s.tiles.count();
   await s.action('Remove this app').click();
   await expect(s.tile(atlasTitle)).toHaveCount(0);
   await expect(s.action('Add this app')).toBeVisible();
-  await expect(s.tiles).toHaveCount(1); // Ghostkey, added in settings
+  await expect(s.tiles).toHaveCount(before - 1);
 });
 
 test('sub-page: choose whole app or just the page; the app keeps its root title', async ({ page }) => {
   const FAQ = 'about/faq/';
+  // Start without the site saved (the settings tests remove it; not in Firefox).
+  await openApp(page, APPS.site);
+  await ui(page).button.click();
+  if (await ui(page).action('Remove this app').count()) await ui(page).action('Remove this app').click();
+  await expect(ui(page).action('Add this app')).toBeVisible();
+  const before = await ui(page).tiles.count();
+
   await page.goto(appUrl(APPS.site) + FAQ);
   await expect(page.frameLocator('#app').locator('body')).toBeVisible();
   const faqTitle = await appTitle(page);
@@ -337,7 +400,7 @@ test('sub-page: choose whole app or just the page; the app keeps its root title'
   // With the app saved, the page can still be added on its own, without asking.
   await s.action('Add this page').click();
   await expect(s.tile(faqTitle)).toHaveAttribute('href', appUrl(APPS.site) + FAQ);
-  await expect(s.tiles).toHaveCount(3);
+  await expect(s.tiles).toHaveCount(before + 2);
 
   await s.tile(siteTitle).first().click();
   await expect(page).toHaveURL(appUrl(APPS.site));

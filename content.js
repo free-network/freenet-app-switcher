@@ -93,7 +93,7 @@
   // -------------------------------------------------------------------- shell
 
   function initShell() {
-    const CSS = `
+    const STYLE = `
       .btn {
         all: unset; box-sizing: border-box; width: ${BUTTON_SIZE}px; height: ${BUTTON_SIZE}px;
         border-radius: 50%; background: var(--fas-bg); cursor: pointer;
@@ -101,7 +101,8 @@
         touch-action: none; user-select: none; -webkit-user-select: none;
         box-shadow: 0 2px 6px rgb(0 0 0 / 0.35); position: relative; z-index: 1;
       }
-      .shield { position: fixed; inset: 0; z-index: 0; cursor: grabbing; }
+      .shield { position: fixed; inset: 0; z-index: 0; }
+      .shield.dragging { cursor: grabbing; }
       .shield[hidden] { display: none; }
       .btn span { width: 6px; height: 6px; border-radius: 50%; background: var(--fas-fg); }
       .btn:hover { background: color-mix(in srgb, var(--fas-bg) 82%, var(--fas-fg)); }
@@ -122,6 +123,8 @@
       .tile:hover, .tile:focus-visible { background: color-mix(in srgb, CanvasText 10%, transparent); }
       .tile:focus-visible { outline: 2px solid Highlight; }
       .tile[aria-current] .name { font-weight: 600; }
+      a.tile { touch-action: none; -webkit-user-drag: none; user-select: none; -webkit-user-select: none; }
+      a.tile.dragging { opacity: 0.5; cursor: grabbing; }
       .icon {
         width: 40px; height: 40px; border-radius: 8px; object-fit: contain;
         display: grid; place-items: center; color: #fff; font-size: 18px; font-weight: 600;
@@ -146,7 +149,7 @@
     // app is sandboxed and can't reach it), and tests need to see inside.
     const root = host.attachShadow({ mode: 'open' });
     const style = document.createElement('style');
-    style.textContent = CSS;
+    style.textContent = STYLE;
     const shield = el('div', { class: 'shield', hidden: '' });
     const btn = el('button', {
       class: 'btn', type: 'button', 'aria-label': 'Freenet apps', 'aria-haspopup': 'dialog', 'aria-expanded': 'false',
@@ -157,6 +160,19 @@
     document.documentElement.append(host);
 
     let position = DEFAULT_POSITION;
+    // storage.onChanged also reports this tab's own writes, possibly after
+    // newer local moves (fast Shift+arrow presses); those echoes are ignored.
+    const ownWrites = new Map(); // JSON -> expiry
+    const savePosition = () => {
+      ownWrites.set(JSON.stringify(position), Date.now() + 5000);
+      chrome.storage.sync.set({ position });
+    };
+    const isOwnWrite = (value) => {
+      const k = JSON.stringify(value);
+      const fresh = (ownWrites.get(k) ?? 0) > Date.now();
+      ownWrites.delete(k);
+      return fresh;
+    };
     let drag = null;
     let suppressClick = false;
 
@@ -174,7 +190,7 @@
     }
 
     function iconEl(site, icon) {
-      if (icon) return el('img', { class: 'icon', src: icon.data, alt: '' });
+      if (icon) return el('img', { class: 'icon', src: icon.data, alt: '', draggable: 'false' });
       const letter = el('span', { class: 'icon', 'aria-hidden': 'true' }, (site.name.trim()[0] || '?').toUpperCase());
       letter.style.background = letterColor(site.id);
       return letter;
@@ -214,8 +230,10 @@
       const icons = await getIcons(sites.map((s) => s.id));
       const here = parseAppUrl(location.href);
       const tiles = sites.map((s) => {
-        const a = el('a', { class: 'tile', href: appUrl(location.origin, s.id, s.path), title: s.name },
-          iconEl(s, icons[s.id]), el('span', { class: 'name' }, s.name));
+        const a = el('a', {
+          class: 'tile', href: appUrl(location.origin, s.id, s.path), title: s.name,
+          'data-key': siteKey(s), draggable: 'false',
+        }, iconEl(s, icons[s.id]), el('span', { class: 'name' }, s.name));
         if (samePage(s, here)) a.setAttribute('aria-current', 'page');
         return a;
       });
@@ -251,6 +269,9 @@
           choice('Just this page', 'page', () => save(here.id, here.path)),
           choice('Cancel', 'cancel'))];
       }
+      const focused = root.activeElement;
+      const refocus = focused?.dataset?.key ? `[data-key="${CSS.escape(focused.dataset.key)}"]`
+        : focused?.dataset?.action ? `[data-action="${CSS.escape(focused.dataset.action)}"]` : null;
       grid.replaceChildren(
         ...tiles,
         el('div', { class: 'sep' }),
@@ -260,6 +281,7 @@
           chrome.runtime.sendMessage({ type: 'openOptions' });
         }),
       );
+      if (refocus) grid.querySelector(refocus)?.focus();
     }
 
     function placePanel() {
@@ -278,8 +300,17 @@
 
     const isOpen = () => !panel.hidden;
 
+    // The shield is up while the panel is open (an outside click, including
+    // one over the app iframe, lands on it and closes the panel) and during a
+    // press on the button (see "drag").
+    const syncShield = () => {
+      shield.hidden = !drag && !isOpen();
+      shield.classList.toggle('dragging', !!drag?.moved);
+    };
+
     function open() {
       panel.hidden = false;
+      syncShield();
       btn.setAttribute('aria-expanded', 'true');
       placePanel();
       grid.querySelector('.tile')?.focus({ focusVisible: false });
@@ -288,6 +319,7 @@
     function close(returnFocus) {
       if (!isOpen()) return;
       panel.hidden = true;
+      syncShield();
       btn.setAttribute('aria-expanded', 'false');
       if (choosing) {
         choosing = false;
@@ -310,13 +342,16 @@
     // otherwise get no pointer events at all, pointer capture or not.
     const endDrag = () => {
       drag = null;
-      shield.hidden = true;
+      syncShield();
       btn.classList.remove('dragging');
     };
+    shield.addEventListener('pointerdown', () => {
+      if (!drag) close(false);
+    });
     btn.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
       drag = { x: e.clientX, y: e.clientY, moved: false, pos: position };
-      shield.hidden = false;
+      syncShield();
       btn.setPointerCapture(e.pointerId);
     });
     root.addEventListener('pointermove', (e) => {
@@ -325,6 +360,7 @@
         if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 5) return;
         drag.moved = true;
         close(false);
+        syncShield();
         btn.classList.add('dragging');
       }
       drag.pos = snapToBorder(e.clientX, e.clientY, innerWidth, innerHeight);
@@ -340,7 +376,7 @@
       suppressClick = true;
       setTimeout(() => (suppressClick = false));
       position = d.pos;
-      chrome.storage.sync.set({ position });
+      savePosition();
     });
     root.addEventListener('pointercancel', () => {
       if (!drag) return;
@@ -355,7 +391,67 @@
       e.preventDefault();
       position = next;
       applyPosition(position);
-      chrome.storage.sync.set({ position });
+      savePosition();
+    });
+
+    // ---- rearranging tiles ----
+    // Drag a tile onto another tile's place (pointer events, so touch works
+    // too), or Shift+arrows on a focused tile. The shield is up while the panel
+    // is open, so moves over the app iframe still arrive here.
+    let tileDrag = null;
+    let suppressTileClick = false;
+    const tileKeys = () => [...grid.querySelectorAll('a.tile')].map((t) => t.dataset.key);
+
+    grid.addEventListener('pointerdown', (e) => {
+      const tile = e.target.closest('a.tile');
+      if (!tile || e.button !== 0) return;
+      tileDrag = { tile, x: e.clientX, y: e.clientY, moved: false };
+      tile.setPointerCapture(e.pointerId);
+    });
+    root.addEventListener('pointermove', (e) => {
+      if (!tileDrag) return;
+      const { tile } = tileDrag;
+      if (!tileDrag.moved) {
+        if (Math.hypot(e.clientX - tileDrag.x, e.clientY - tileDrag.y) < 5) return;
+        tileDrag.moved = true;
+        tile.classList.add('dragging');
+      }
+      const over = root.elementFromPoint(e.clientX, e.clientY)?.closest?.('a.tile');
+      if (!over || over === tile || over.parentNode !== grid) return;
+      const tiles = [...grid.querySelectorAll('a.tile')];
+      tiles.indexOf(tile) < tiles.indexOf(over) ? over.after(tile) : over.before(tile);
+    });
+    const endTileDrag = async () => {
+      if (!tileDrag) return;
+      const { tile, moved } = tileDrag;
+      tileDrag = null;
+      tile.classList.remove('dragging');
+      if (!moved) return;
+      suppressTileClick = true; // the click that ends a drag must not navigate
+      setTimeout(() => (suppressTileClick = false));
+      await saveSites(orderSites(await getSites(), tileKeys()));
+    };
+    root.addEventListener('pointerup', () => endTileDrag().catch((e) => console.error(LOG, e)));
+    root.addEventListener('pointercancel', () => {
+      if (!tileDrag) return;
+      tileDrag.tile.classList.remove('dragging');
+      tileDrag = null;
+      renderGrid(); // restore the stored order
+    });
+    grid.addEventListener('click', (e) => {
+      if (suppressTileClick && e.target.closest('a.tile')) e.preventDefault();
+    }, true);
+
+    grid.addEventListener('keydown', async (e) => {
+      const tile = e.target.closest('a.tile');
+      const delta = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -3, ArrowDown: 3 }[e.key];
+      if (!tile || !e.shiftKey || !delta) return;
+      e.preventDefault();
+      try {
+        await saveSites(moveSite(await getSites(), tile.dataset.key, delta));
+      } catch (err) {
+        console.error(LOG, err);
+      }
     });
 
     // ---- closing ----
@@ -371,12 +467,12 @@
     // ---- state ----
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area === 'sync') {
-        if (changes.position && !drag) {
+        if (changes.position && !drag && !isOwnWrite(changes.position.newValue)) {
           position = changes.position.newValue || DEFAULT_POSITION;
           applyPosition(position);
         }
         if (changes.colors) applyColors(changes.colors.newValue || DEFAULT_COLORS);
-        if (changes.sites) renderGrid();
+        if (changes.sites && !tileDrag?.moved) renderGrid();
       } else if (area === 'local' && Object.keys(changes).some((k) => k.startsWith('icon:'))) {
         renderGrid();
       }

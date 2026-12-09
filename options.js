@@ -21,7 +21,7 @@ function button(label, onClick, attrs = {}) {
   return b;
 }
 
-const key = (s) => `${s.id}/${s.path || ''}`;
+const key = siteKey;
 
 async function move(k, delta) {
   const sites = await getSites();
