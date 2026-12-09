@@ -1,0 +1,14 @@
+{
+  "name": "freenet-app-switcher",
+  "private": true,
+  "scripts": {
+    "test": "node --test sites.test.mjs",
+    "test:e2e": "playwright test",
+    "lint": "web-ext lint --ignore-files 'node_modules/**' 'tests/**' 'test-results/**' 'playwright-report/**' '*.mjs' 'flake.*' 'package*.json' '*.md'",
+    "build": "web-ext build --overwrite-dest --ignore-files 'node_modules/**' 'tests/**' 'test-results/**' 'playwright-report/**' '*.mjs' 'flake.*' 'package*.json' '*.md'"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.64.1",
+    "playwright-webextext": "0.0.5"
+  }
+}
