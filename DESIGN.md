@@ -334,12 +334,28 @@ shield, opening/closing and placement.
     appears. The colours are still saved, because the choice is the user's.
     The ratio comes from `contrastRatio(fg, bg)` in `sites.js`.
 
+### Import / export (settings page, "Backup")
+
+- **Export** downloads `freenet-app-switcher-<date>.json`:
+  `{format: "freenet-app-switcher", version: 1, exportedAt, settings: {sites,
+  position, colors, opacity, padding}, icons: {<id>: {data, pinned}}}`. Icons
+  are included because they never sync; `gateway` is left out (device state).
+- **Import** replaces all settings and icons, after a `confirm()` naming the
+  file and the number of apps. The file is untrusted, so `parseExport` (pure,
+  unit-tested) validates everything and rejects the file with a specific
+  reason otherwise: format and version; every contract id; page paths must
+  survive a URL round trip unchanged (no `../`, no leading `/`); names 1–200
+  characters; no duplicates; position edge and range; `#rrggbb` colours;
+  icons only as `data:image/…` within the icon size cap. Opacity and margin
+  are clamped; icons of apps not in the list are dropped. Sync quota errors
+  are shown as "Import failed: …".
+
 ## Modules
 
 ```
 manifest.json
 background.js     openOptionsPage on message; prune orphaned icons on start and on sites change
-sites.js          parseAppUrl/parseContractId, appUrl, samePage/siteKey, moveSite/orderSites,
+sites.js          buildExport/parseExport/applyImport, parseAppUrl/parseContractId, appUrl, samePage/siteKey, moveSite/orderSites,
                   pickIcon, snapToBorder, positionToCss, keyMove, contrastRatio, storage helpers
 switcher.js       the app grid shared by panel and popup (createSwitcher, SWITCHER_CSS)
 content.js        role switch; shell: button (drag, keys), panel around switcher.js, appTitle

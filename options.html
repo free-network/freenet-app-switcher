@@ -45,7 +45,7 @@
   .card h2 { margin: 4px 0 12px; font-size: 1rem; font-weight: 600; letter-spacing: 0.01em; }
   .hint { margin: 8px 0 0; color: var(--muted); }
   .error, .warn { color: var(--error); margin: 8px 0 0; }
-  .error:empty, .warn:empty { display: none; }
+  .error:empty, .warn:empty, .hint:empty { display: none; }
 
   /* app list */
   ul { list-style: none; margin: 0; padding: 0; }
@@ -180,6 +180,18 @@
       <button type="button" class="tonal" id="reset-look">Reset appearance</button>
       <button type="button" class="text" id="reset-position">Reset button position</button>
     </div>
+  </section>
+  <section class="card" aria-labelledby="backup-h">
+    <h2 id="backup-h">Backup</h2>
+    <p class="hint">Export saves your apps, their icons and the button settings to a file. Importing a file
+      replaces all of them, for example to move them to another browser.</p>
+    <div class="row-actions">
+      <button type="button" class="tonal" id="export">Export settings</button>
+      <button type="button" class="tonal" id="import">Import settings…</button>
+      <input type="file" id="import-file" accept="application/json,.json" hidden>
+    </div>
+    <p id="backup-status" class="hint" role="status"></p>
+    <p id="backup-error" class="error" role="alert"></p>
   </section>
 </main>
 

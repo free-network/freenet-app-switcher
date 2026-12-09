@@ -196,6 +196,46 @@ $('#add').addEventListener('submit', async (e) => {
   }
 });
 
+// ---- backup ----
+const backupStatus = $('#backup-status');
+const backupError = $('#backup-error');
+
+$('#export').addEventListener('click', async () => {
+  backupStatus.textContent = backupError.textContent = '';
+  const data = buildExport(await chrome.storage.sync.get(null), await chrome.storage.local.get(null));
+  const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+  const a = el('a', { href: url, download: `freenet-app-switcher-${data.exportedAt.slice(0, 10)}.json` });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  backupStatus.textContent = `Exported ${data.settings.sites.length} apps.`;
+});
+
+const importFile = $('#import-file');
+$('#import').addEventListener('click', () => importFile.click());
+importFile.addEventListener('change', async () => {
+  backupStatus.textContent = backupError.textContent = '';
+  const file = importFile.files[0];
+  importFile.value = '';
+  if (!file) return;
+  let parsed;
+  try {
+    parsed = parseExport(JSON.parse(await file.text()));
+  } catch (e) {
+    backupError.textContent = `Could not import ${file.name}: ${e instanceof SyntaxError ? 'not a JSON file.' : e.message}`;
+    return;
+  }
+  const n = parsed.sync.sites.length;
+  if (!confirm(`Replace all your apps and button settings with the ${n} apps from ${file.name}?`)) return;
+  try {
+    await applyImport(parsed);
+    backupStatus.textContent = `Imported ${n} apps from ${file.name}.`;
+  } catch (e) {
+    backupError.textContent = `Import failed: ${e.message}`;
+  }
+});
+
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'sync' && (changes.colors || changes.opacity || changes.padding)) renderColors();
   if ((area === 'sync' && changes.sites) || (area === 'local' && Object.keys(changes).some((k) => k.startsWith('icon:') || k === 'gateway'))) {

@@ -154,3 +154,63 @@ test('contrastRatio', () => {
   assert.ok(s.contrastRatio('#ffffff', '#3a7bcb') > 3);
   assert.ok(s.contrastRatio('#ffff00', '#ffffff') < 3);
 });
+
+test('export / import round trip', () => {
+  const sync = {
+    sites: [{ id: SITE, path: '', name: 'Freenet' }, { id: SITE, path: 'about/faq/', name: 'FAQ' }, { id: RIVER, path: '#room', name: 'River' }],
+    position: { edge: 'l', at: 0.25 }, colors: { fg: '#000000', bg: '#ffff00' }, opacity: 0.5, padding: 9,
+  };
+  const local = { gateway: 'http://h', [`icon:${SITE}`]: { data: 'data:image/png;base64,AAAA', pinned: true } };
+  const exp = s.buildExport(sync, local, new Date(0));
+  assert.equal(exp.format, 'freenet-app-switcher');
+  assert.equal(exp.exportedAt, '1970-01-01T00:00:00.000Z');
+  assert.deepEqual(Object.keys(exp.icons), [SITE]); // gateway is device state, not exported
+  const back = s.parseExport(JSON.parse(JSON.stringify(exp)));
+  assert.deepEqual(back.sync, sync);
+  assert.deepEqual(back.icons, { [SITE]: { data: 'data:image/png;base64,AAAA', pinned: true } });
+});
+
+test('import: defaults for missing optional settings', () => {
+  const r = s.parseExport({ format: 'freenet-app-switcher', version: 1, settings: { sites: [] } });
+  assert.deepEqual(r.sync, {
+    sites: [], position: s.DEFAULT_POSITION, colors: s.DEFAULT_COLORS, opacity: s.DEFAULT_OPACITY, padding: s.DEFAULT_PADDING,
+  });
+  assert.deepEqual(r.icons, {});
+  // out-of-range numbers are clamped, icons of unknown apps dropped
+  const r2 = s.parseExport({
+    format: 'freenet-app-switcher', version: 1,
+    settings: { sites: [{ id: SITE, name: 'A' }], opacity: 0, padding: 99 },
+    icons: { [RIVER]: { data: 'data:image/png;base64,AA' } },
+  });
+  assert.equal(r2.sync.opacity, 0.2);
+  assert.equal(r2.sync.padding, 16);
+  assert.equal(r2.sync.sites[0].path, '');
+  assert.deepEqual(r2.icons, {});
+});
+
+test('import: rejects bad files', () => {
+  const ok = { format: 'freenet-app-switcher', version: 1, settings: { sites: [{ id: SITE, path: '', name: 'A' }] } };
+  const withSettings = (st) => ({ ...ok, settings: { ...ok.settings, ...st } });
+  const site = (x) => withSettings({ sites: [{ id: SITE, path: '', name: 'A', ...x }] });
+  const rejects = (data, re) => assert.throws(() => s.parseExport(data), re);
+  rejects(null, /not a Freenet App Switcher export/);
+  rejects([], /not a Freenet App Switcher export/);
+  rejects({ ...ok, format: 'other' }, /not a Freenet App Switcher export/);
+  rejects({ ...ok, version: 2 }, /Unsupported export version: 2/);
+  rejects({ ...ok, settings: null }, /no settings/);
+  rejects(withSettings({ sites: 'x' }), /app list is missing/);
+  rejects(site({ id: 'nope' }), /App 1 has no valid contract id/);
+  rejects(site({ path: '../../evil' }), /App 1 has an invalid page path/);
+  rejects(site({ path: '/v1/contract/web/x/' }), /invalid page path/);
+  rejects(site({ path: 5 }), /invalid page path/);
+  rejects(site({ name: '  ' }), /App 1 needs a name/);
+  rejects(site({ name: 'x'.repeat(201) }), /needs a name/);
+  rejects(withSettings({ sites: [{ id: SITE, name: 'A' }, { id: SITE, path: '', name: 'B' }] }), /App 2 is a duplicate/);
+  rejects(withSettings({ position: { edge: 'x', at: 0 } }), /position is invalid/);
+  rejects(withSettings({ position: { edge: 't', at: 2 } }), /position is invalid/);
+  rejects(withSettings({ colors: { fg: 'red', bg: '#000000' } }), /colours are invalid/);
+  rejects({ ...ok, icons: { [SITE]: { data: 'javascript:alert(1)' } } }, /is not an image/);
+  rejects({ ...ok, icons: { [SITE]: { data: 'data:text/html,<script>' } } }, /is not an image/);
+  rejects({ ...ok, icons: { [SITE]: { data: `data:image/png;base64,${'A'.repeat(800_000)}` } } }, /too large/);
+  rejects({ ...ok, icons: [] }, /icons are invalid/);
+});

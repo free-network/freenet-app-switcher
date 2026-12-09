@@ -269,9 +269,113 @@ function blobToDataUrl(blob) {
   });
 }
 
+// ---- import / export ----
+
+const EXPORT_FORMAT = 'freenet-app-switcher';
+const EXPORT_VERSION = 1;
+const MAX_NAME = 200;
+// A data URL of MAX_ICON_BYTES, base64-encoded, plus its header.
+const MAX_ICON_URL = Math.ceil((MAX_ICON_BYTES * 4) / 3) + 100;
+
+// sync: chrome.storage.sync contents; local: chrome.storage.local contents.
+function buildExport(sync, local, now = new Date()) {
+  return {
+    format: EXPORT_FORMAT,
+    version: EXPORT_VERSION,
+    exportedAt: now.toISOString(),
+    settings: {
+      sites: sync.sites ?? [],
+      position: sync.position ?? DEFAULT_POSITION,
+      colors: sync.colors ?? DEFAULT_COLORS,
+      opacity: clampOpacity(sync.opacity ?? DEFAULT_OPACITY),
+      padding: clampPadding(sync.padding ?? DEFAULT_PADDING),
+    },
+    icons: Object.fromEntries(Object.entries(local)
+      .filter(([k]) => k.startsWith('icon:'))
+      .map(([k, v]) => [k.slice(5), v])),
+  };
+}
+
+// Validates an export (untrusted file contents) -> {sync, icons}. Throws an
+// Error saying what is wrong.
+function parseExport(data) {
+  const bad = (msg) => {
+    throw new Error(msg);
+  };
+  const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+  if (!isObj(data) || data.format !== EXPORT_FORMAT) bad('This is not a Freenet App Switcher export.');
+  if (data.version !== EXPORT_VERSION) bad(`Unsupported export version: ${data.version}.`);
+  const st = data.settings;
+  if (!isObj(st)) bad('The export has no settings.');
+
+  if (!Array.isArray(st.sites)) bad('The app list is missing.');
+  const keys = new Set();
+  const sites = st.sites.map((x, i) => {
+    const where = `App ${i + 1}`;
+    if (!isObj(x) || !isContractId(x.id)) bad(`${where} has no valid contract id.`);
+    const path = x.path ?? '';
+    // The path must survive a round trip through a URL unchanged: no "../",
+    // no absolute paths, nothing that would leave the app.
+    const back = typeof path === 'string' && !path.startsWith('/') ? parseAppUrl(appUrl('http://x', x.id, path)) : null;
+    if (!back || back.id !== x.id || back.path !== path) bad(`${where} has an invalid page path.`);
+    const name = typeof x.name === 'string' ? x.name.trim() : '';
+    if (!name || name.length > MAX_NAME) bad(`${where} needs a name of 1–${MAX_NAME} characters.`);
+    const site = { id: x.id, path, name };
+    if (keys.has(siteKey(site))) bad(`${where} is a duplicate.`);
+    keys.add(siteKey(site));
+    return site;
+  });
+
+  let position = DEFAULT_POSITION;
+  if (st.position !== undefined) {
+    const { edge, at } = st.position ?? {};
+    if (!['t', 'r', 'b', 'l'].includes(edge) || typeof at !== 'number' || !(at >= 0 && at <= 1)) {
+      bad('The button position is invalid.');
+    }
+    position = { edge, at };
+  }
+
+  let colors = DEFAULT_COLORS;
+  if (st.colors !== undefined) {
+    const hex = /^#[0-9a-f]{6}$/i;
+    if (!isObj(st.colors) || !hex.test(st.colors.fg) || !hex.test(st.colors.bg)) bad('The colours are invalid.');
+    colors = { fg: st.colors.fg.toLowerCase(), bg: st.colors.bg.toLowerCase() };
+  }
+
+  const icons = {};
+  if (data.icons !== undefined) {
+    if (!isObj(data.icons)) bad('The icons are invalid.');
+    const ids = new Set(sites.map((x) => x.id));
+    for (const [id, icon] of Object.entries(data.icons)) {
+      if (!ids.has(id)) continue; // icon of an app not in the list: nothing to show it on
+      if (!isObj(icon) || typeof icon.data !== 'string' || !/^data:image\/[\w.+-]+[;,]/.test(icon.data)) {
+        bad(`The icon for ${id} is not an image.`);
+      }
+      if (icon.data.length > MAX_ICON_URL) bad(`The icon for ${id} is too large.`);
+      icons[id] = { data: icon.data, pinned: icon.pinned === true };
+    }
+  }
+
+  return {
+    sync: { sites, position, colors, opacity: clampOpacity(st.opacity ?? DEFAULT_OPACITY), padding: clampPadding(st.padding ?? DEFAULT_PADDING) },
+    icons,
+  };
+}
+
+// Replaces all settings and icons with a parsed export.
+async function applyImport({ sync, icons }) {
+  await chrome.storage.sync.set(sync);
+  const local = await chrome.storage.local.get(null);
+  const old = Object.keys(local).filter((k) => k.startsWith('icon:'));
+  if (old.length) await chrome.storage.local.remove(old);
+  const entries = Object.entries(icons).map(([id, v]) => [iconKey(id), v]);
+  if (entries.length) await chrome.storage.local.set(Object.fromEntries(entries));
+}
+
 if (typeof module !== 'undefined') {
   module.exports = {
     DEFAULT_POSITION, BUTTON_SIZE, MARGIN, CORNER_SNAP,
+    buildExport, parseExport, DEFAULT_COLORS, DEFAULT_OPACITY, DEFAULT_PADDING,
     base58Decode, isContractId, parseAppUrl, parseContractId, appUrl, samePage, siteKey, moveSite, orderSites, pickIcon,
     snapToBorder, positionToCss, keyMove, contrastRatio, clampOpacity, clampPadding, buttonSize, letterColor,
   };

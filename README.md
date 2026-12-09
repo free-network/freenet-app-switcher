@@ -9,7 +9,8 @@ dot button on the screen edge opens a grid of your saved apps.
 - Drag the button anywhere along the screen edge; it locks into corners.
 - Drag tiles to rearrange them.
 - Pick the button's colours, opacity and size.
-- The toolbar icon opens the same apps as a scrollable 3×3 grid.
+- The toolbar icon opens the same switcher as a scrollable 3×3 grid.
+- Export your settings (apps, icons, button) to a file and import them elsewhere.
 - Your app list syncs through the browser's sync; icons stay on each device.
 
 Works with any gateway: your local node (`http://127.0.0.1:7509`) or hosted

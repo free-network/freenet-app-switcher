@@ -2,6 +2,7 @@
 // Tests run in order and share one browser profile per browser project.
 import { test, expect, ui, openApp, appUrl, gateway } from './fixtures.mjs';
 import { APPS } from './apps.mjs';
+import { readFile } from 'node:fs/promises';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -460,6 +461,61 @@ test('sub-page: choose whole app or just the page; the app keeps its root title'
   await expect(page).toHaveURL(appUrl(APPS.site));
   await ui(page).button.click();
   await expect(ui(page).tile(siteTitle).first()).toHaveAttribute('aria-current', 'page');
+});
+
+test('settings: export, then import restores apps, icons and button settings', async ({ page, extBase, browserName }) => {
+  test.skip(browserName === 'firefox', SETTINGS_SKIP);
+  await page.goto(`${extBase}/options.html`);
+  const storage = () => page.evaluate(async () => ({
+    sync: await chrome.storage.sync.get(null),
+    icons: Object.fromEntries(Object.entries(await chrome.storage.local.get(null)).filter(([k]) => k.startsWith('icon:'))),
+  }));
+  const before = await storage();
+  expect(before.sync.sites.length).toBeGreaterThan(0);
+
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export settings' }).click()]);
+  expect(download.suggestedFilename()).toMatch(/^freenet-app-switcher-\d{4}-\d{2}-\d{2}\.json$/);
+  const file = await readFile(await download.path(), 'utf8');
+  const exported = JSON.parse(file);
+  expect(exported.format).toBe('freenet-app-switcher');
+  expect(exported.settings.sites).toEqual(before.sync.sites);
+  await expect(page.locator('#backup-status')).toHaveText(`Exported ${before.sync.sites.length} apps.`);
+
+  // Change everything, then import the file back.
+  await page.evaluate(async () => {
+    await chrome.storage.sync.set({ sites: [], colors: { fg: '#000000', bg: '#ffff00' }, opacity: 0.3, padding: 3 });
+  });
+  const input = page.locator('#import-file');
+  const upload = (name, text) => input.setInputFiles({ name, mimeType: 'application/json', buffer: Buffer.from(text) });
+
+  // Declining the confirmation changes nothing.
+  page.once('dialog', (d) => d.dismiss());
+  await upload('backup.json', file);
+  await expect.poll(async () => (await storage()).sync.sites).toEqual([]);
+
+  page.once('dialog', (d) => {
+    expect(d.message()).toContain(`${before.sync.sites.length} apps from backup.json`);
+    d.accept();
+  });
+  await upload('backup.json', file);
+  await expect(page.locator('#backup-status')).toHaveText(`Imported ${before.sync.sites.length} apps from backup.json.`);
+  const after = await storage();
+  expect(after.sync.sites).toEqual(before.sync.sites);
+  expect(after.sync.colors ?? null).toEqual(exported.settings.colors);
+  expect(after.sync.opacity).toBe(exported.settings.opacity);
+  expect(after.sync.padding).toBe(exported.settings.padding);
+  expect(after.icons).toEqual(before.icons);
+  await expect(page.locator('#sites li')).toHaveCount(before.sync.sites.length);
+
+  // Bad files are rejected with a reason, and nothing changes.
+  await upload('other.json', '{"format":"something-else"}');
+  await expect(page.locator('#backup-error')).toContainText('not a Freenet App Switcher export');
+  await upload('broken.json', '{ nope');
+  await expect(page.locator('#backup-error')).toHaveText('Could not import broken.json: not a JSON file.');
+  const evil = { ...exported, settings: { ...exported.settings, sites: [{ id: APPS.site, path: '../../x', name: 'X' }] } };
+  await upload('evil.json', JSON.stringify(evil));
+  await expect(page.locator('#backup-error')).toContainText('App 1 has an invalid page path');
+  expect((await storage()).sync.sites).toEqual(before.sync.sites);
 });
 
 test('toolbar popup: scrollable 3×3 grid; tiles open apps on the last gateway', async ({ page, extContext, extBase, browserName }) => {
