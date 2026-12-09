@@ -79,6 +79,18 @@ function appUrl(origin, id, path = '') {
   return `${origin}/v1/contract/web/${id}/${path}`;
 }
 
+// Page titles often carry a suffix ("Room list - River", "FAQ — Freenet").
+// A title longer than this is cut at its first spaced dash.
+const MAX_TITLE = 20;
+const TITLE_DASH = /\s+[-–—]\s+/; // hyphen, en dash, em dash, with spaces (not "Ghost-key")
+
+function shortTitle(title) {
+  const t = String(title ?? '').trim();
+  if (t.length <= MAX_TITLE) return t;
+  const first = t.split(TITLE_DASH)[0].trim();
+  return first || t;
+}
+
 const samePage = (a, b) => a.id === b.id && (a.path || '') === (b.path || '');
 const siteKey = (s) => `${s.id}/${s.path || ''}`;
 
@@ -376,7 +388,7 @@ if (typeof module !== 'undefined') {
   module.exports = {
     DEFAULT_POSITION, BUTTON_SIZE, MARGIN, CORNER_SNAP,
     buildExport, parseExport, DEFAULT_COLORS, DEFAULT_OPACITY, DEFAULT_PADDING,
-    base58Decode, isContractId, parseAppUrl, parseContractId, appUrl, samePage, siteKey, moveSite, orderSites, pickIcon,
+    base58Decode, isContractId, parseAppUrl, parseContractId, appUrl, shortTitle, samePage, siteKey, moveSite, orderSites, pickIcon,
     snapToBorder, positionToCss, keyMove, contrastRatio, clampOpacity, clampPadding, buttonSize, letterColor,
   };
 }

@@ -68,9 +68,12 @@ function createSwitcher(root, grid, env) {
     return letter;
   }
 
+  // `label` is the full action ("Add this page"): accessible name, tooltip and
+  // data-action. Only its first word is shown, so it fits the tile.
   function actionTile(glyph, label, onClick) {
-    const b = el('button', { class: 'tile', type: 'button', 'data-action': label },
-      el('span', { class: 'icon action', 'aria-hidden': 'true' }, glyph), el('span', { class: 'name' }, label));
+    const b = el('button', { class: 'tile', type: 'button', 'data-action': label, 'aria-label': label, title: label },
+      el('span', { class: 'icon action', 'aria-hidden': 'true' }, glyph),
+      el('span', { class: 'name', 'aria-hidden': 'true' }, label.split(' ')[0]));
     b.addEventListener('click', onClick);
     return b;
   }
@@ -84,7 +87,7 @@ function createSwitcher(root, grid, env) {
         console.warn(SWITCHER_LOG, 'could not read the app root title, using the page title:', e);
       }
     }
-    await addSite(id, name || id.slice(0, 8), path);
+    await addSite(id, shortTitle(name) || id.slice(0, 8), path);
   }
 
   function actionsFor(here, sites) {

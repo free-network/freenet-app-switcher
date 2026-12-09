@@ -71,6 +71,9 @@ test('add the current app from the panel; its icon comes from inside the app', a
   await expect(s.tile(siteTitle)).toHaveAttribute('href', appUrl(APPS.site));
   await expect(s.tile(siteTitle)).toHaveAttribute('aria-current', 'page');
   await expect(s.action('Remove this app')).toBeVisible();
+  // Short visible text; the full action is the accessible name.
+  await expect(s.action('Remove this app').locator('.name')).toHaveText('Remove');
+  await expect(s.panel.getByRole('button', { name: 'Remove this app' })).toBeVisible();
 
   // The app frame fetches the app's own <link rel=icon> (an SVG), not the
   // shell's rabbit.

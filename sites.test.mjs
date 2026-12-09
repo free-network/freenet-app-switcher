@@ -59,6 +59,18 @@ test('moveSite / orderSites', () => {
   assert.equal(ids(s.orderSites(sites, ['d/', 'b/'])), 'dbac');
 });
 
+test('shortTitle: long titles are cut at the first spaced dash', () => {
+  assert.equal(s.shortTitle('River - Decentralized group chat'), 'River');
+  assert.equal(s.shortTitle('Freenet Documentation – Manual – Tutorial'), 'Freenet Documentation');
+  assert.equal(s.shortTitle('Ghostkey Vault — Ghostkey Manager'), 'Ghostkey Vault');
+  assert.equal(s.shortTitle('Short - title'), 'Short - title'); // not too long
+  assert.equal(s.shortTitle('A rather long title without any dash'), 'A rather long title without any dash');
+  assert.equal(s.shortTitle('Ghost-key-vault-with-many-hyphens-in-it'), 'Ghost-key-vault-with-many-hyphens-in-it');
+  assert.equal(s.shortTitle(' - leading dash in a long title here'), '- leading dash in a long title here');
+  assert.equal(s.shortTitle('  Atlas  '), 'Atlas');
+  assert.equal(s.shortTitle(undefined), '');
+});
+
 test('pickIcon', () => {
   const root = `http://h/v1/contract/web/${SITE}/`;
   assert.equal(s.pickIcon([], root), `${root}favicon.ico`);

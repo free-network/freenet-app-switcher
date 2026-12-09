@@ -161,7 +161,8 @@ current icon or the fallback. They never block the panel.
 - The last tiles are:
   - **"+ Add this app"**, **"+ Add this page"**, **"− Remove this app"** or
     **"− Remove this page"**, depending on what is saved (see "Sub-pages").
-    Names can be changed in settings.
+    The tile shows only "Add" or "Remove" so it fits; the full action is its
+    accessible name and tooltip. Names can be changed in settings.
   - **⚙ Settings**: sends a message to the background script, which calls
     `runtime.openOptionsPage()` (content scripts can't call it themselves).
 - **Closing:** Esc, a click outside, choosing a tile, or the window losing
@@ -201,6 +202,10 @@ Names:
   sub-page's. The shell fetches `<app root>?__sandbox=1` (the same request its
   own iframe makes; it returns the app's root HTML) and reads `<title>` with
   `DOMParser`. If that fails, it logs a warning and uses the page title.
+- A title longer than 20 characters is cut at its first spaced dash (` - `,
+  ` – `, ` — `) and the first part kept, dropping suffixes like
+  "Room list - River" → "Room list" (`shortTitle`). Bare hyphens
+  ("Ghost-key") don't split.
 - An empty title falls back to the first 8 characters of the contract id.
 
 ### Rearranging tiles
