@@ -202,10 +202,11 @@ Names:
   sub-page's. The shell fetches `<app root>?__sandbox=1` (the same request its
   own iframe makes; it returns the app's root HTML) and reads `<title>` with
   `DOMParser`. If that fails, it logs a warning and uses the page title.
-- A title longer than 20 characters is cut at its first spaced dash (` - `,
-  ` – `, ` — `) and the first part kept, dropping suffixes like
-  "Room list - River" → "Room list" (`shortTitle`). Bare hyphens
-  ("Ghost-key") don't split.
+- A title longer than 20 characters is cut at its first spaced dash or dot
+  (` - `, ` – `, ` — `, ` · `, ` • `) and the first part kept, dropping
+  suffixes like "Room list - River" → "Room list" or "Hive · open source that
+  stays open" → "Hive" (`shortTitle`). Bare hyphens and dots ("Ghost-key",
+  "v1.2") don't split.
 - An empty title falls back to the first 8 characters of the contract id.
 
 ### Rearranging tiles

@@ -79,10 +79,12 @@ function appUrl(origin, id, path = '') {
   return `${origin}/v1/contract/web/${id}/${path}`;
 }
 
-// Page titles often carry a suffix ("Room list - River", "FAQ — Freenet").
-// A title longer than this is cut at its first spaced dash.
+// Page titles often carry a suffix ("Room list - River", "Hive · open source
+// that stays open"). A title longer than this is cut at its first spaced
+// dash or dot.
 const MAX_TITLE = 20;
-const TITLE_DASH = /\s+[-–—]\s+/; // hyphen, en dash, em dash, with spaces (not "Ghost-key")
+// Hyphen, en dash, em dash, middle dot, bullet; with spaces (not "Ghost-key", "v1.2").
+const TITLE_DASH = /\s+[-–—·•]\s+/;
 
 function shortTitle(title) {
   const t = String(title ?? '').trim();

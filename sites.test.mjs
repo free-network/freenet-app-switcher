@@ -63,6 +63,9 @@ test('shortTitle: long titles are cut at the first spaced dash', () => {
   assert.equal(s.shortTitle('River - Decentralized group chat'), 'River');
   assert.equal(s.shortTitle('Freenet Documentation – Manual – Tutorial'), 'Freenet Documentation');
   assert.equal(s.shortTitle('Ghostkey Vault — Ghostkey Manager'), 'Ghostkey Vault');
+  assert.equal(s.shortTitle('Hive · open source that stays open'), 'Hive');
+  assert.equal(s.shortTitle('Delta • Decentralized notes app'), 'Delta');
+  assert.equal(s.shortTitle('Notes v1.2.3 for the Freenet network'), 'Notes v1.2.3 for the Freenet network');
   assert.equal(s.shortTitle('Short - title'), 'Short - title'); // not too long
   assert.equal(s.shortTitle('A rather long title without any dash'), 'A rather long title without any dash');
   assert.equal(s.shortTitle('Ghost-key-vault-with-many-hyphens-in-it'), 'Ghost-key-vault-with-many-hyphens-in-it');
