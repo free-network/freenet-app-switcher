@@ -1,0 +1,221 @@
+'use strict';
+// Shared by content.js, options.js and background.js (plain script, no module
+// loader). Pure helpers are exported for node --test at the bottom.
+
+const DEFAULT_POSITION = { edge: 'b', at: 1 };
+const DEFAULT_COLORS = { fg: '#ffffff', bg: '#3a7bcb' };
+const BUTTON_SIZE = 40;
+const MARGIN = 8;
+const CORNER_SNAP = 64;
+const KEY_STEP = 0.05;
+const MAX_ICON_BYTES = 512 * 1024;
+const DEFAULT_TITLE = 'Freenet';
+
+// ---- contract ids ----
+
+const B58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+
+function base58Decode(s) {
+  const bytes = [];
+  for (const c of s) {
+    let carry = B58.indexOf(c);
+    if (carry < 0) return null;
+    for (let i = 0; i < bytes.length; i++) {
+      carry += bytes[i] * 58;
+      bytes[i] = carry & 0xff;
+      carry >>= 8;
+    }
+    while (carry) {
+      bytes.push(carry & 0xff);
+      carry >>= 8;
+    }
+  }
+  for (const c of s) {
+    if (c !== '1') break;
+    bytes.push(0);
+  }
+  return Uint8Array.from(bytes.reverse());
+}
+
+// The node accepts an id only if it decodes to exactly 32 bytes.
+function isContractId(s) {
+  return typeof s === 'string' && s.length > 0 && base58Decode(s)?.length === 32;
+}
+
+const WEB_PATH = /^\/v[12]\/contract\/web\/([^/?#]+)/;
+
+// Bare id, or any URL whose path is /v1|v2/contract/web/<id>/...
+function parseContractId(input) {
+  const s = String(input ?? '').trim();
+  if (isContractId(s)) return s;
+  let url;
+  try {
+    url = new URL(s);
+  } catch {
+    return null;
+  }
+  const m = url.pathname.match(WEB_PATH);
+  return m && isContractId(m[1]) ? m[1] : null;
+}
+
+function appUrl(origin, id) {
+  return `${origin}/v1/contract/web/${id}/`;
+}
+
+// ---- icons ----
+
+// links: [{href, sizes}] from <link rel~=icon>. Largest wins; "any" (SVG) beats
+// every fixed size. Falls back to favicon.ico at the app root.
+function pickIcon(links, appRoot) {
+  const size = (sizes) => {
+    if (/\bany\b/i.test(sizes || '')) return Infinity;
+    const all = [...(sizes || '').matchAll(/(\d+)x(\d+)/gi)].map((m) => +m[1] * +m[2]);
+    return all.length ? Math.max(...all) : 0;
+  };
+  let best = null;
+  for (const l of links) {
+    if (!l.href) continue;
+    if (!best || size(l.sizes) > size(best.sizes)) best = l;
+  }
+  return best ? best.href : new URL('favicon.ico', appRoot).href;
+}
+
+// ---- button position ----
+
+const clamp01 = (v) => Math.min(1, Math.max(0, v));
+
+// Pointer (x, y) in a w×h viewport -> {edge, at}. Corners lock; elsewhere the
+// pointer is projected onto the nearest edge.
+function snapToBorder(x, y, w, h) {
+  const nearL = x < CORNER_SNAP;
+  const nearR = x > w - CORNER_SNAP;
+  const nearT = y < CORNER_SNAP;
+  const nearB = y > h - CORNER_SNAP;
+  if ((nearL || nearR) && (nearT || nearB)) return { edge: nearT ? 't' : 'b', at: nearL ? 0 : 1 };
+
+  const along = (p, len) => clamp01((p - BUTTON_SIZE / 2 - MARGIN) / (len - BUTTON_SIZE - 2 * MARGIN));
+  const d = { t: y, b: h - y, l: x, r: w - x };
+  const edge = Object.keys(d).reduce((a, b) => (d[b] < d[a] ? b : a));
+  return { edge, at: edge === 't' || edge === 'b' ? along(x, w) : along(y, h) };
+}
+
+// {edge, at} -> inline style for a position:fixed element. calc() keeps it
+// right on resize without a JS resize handler.
+function positionToCss({ edge, at }) {
+  const span = () => `calc(${MARGIN}px + (100% - ${BUTTON_SIZE + 2 * MARGIN}px) * ${at})`;
+  const style = { top: 'auto', right: 'auto', bottom: 'auto', left: 'auto' };
+  if (edge === 't' || edge === 'b') {
+    style[edge === 't' ? 'top' : 'bottom'] = `${MARGIN}px`;
+    style.left = span();
+  } else {
+    style[edge === 'l' ? 'left' : 'right'] = `${MARGIN}px`;
+    style.top = span();
+  }
+  return style;
+}
+
+// Shift+arrow handling. Arrows along the current edge slide the button; at a
+// corner, an arrow pointing along the adjacent edge moves onto that edge.
+function keyMove({ edge, at }, key) {
+  const horizontal = edge === 't' || edge === 'b';
+  const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[key];
+  if (step === undefined) return null;
+  const alongKey = horizontal ? key === 'ArrowLeft' || key === 'ArrowRight' : key === 'ArrowUp' || key === 'ArrowDown';
+  if (alongKey) return { edge, at: clamp01(Math.round((at + step * KEY_STEP) * 20) / 20) };
+  if (at !== 0 && at !== 1) return { edge, at };
+  // At a corner: leave onto the perpendicular edge if the arrow points away.
+  if (horizontal) {
+    if ((edge === 't' && step < 0) || (edge === 'b' && step > 0)) return { edge, at };
+    return { edge: at === 0 ? 'l' : 'r', at: edge === 't' ? KEY_STEP : 1 - KEY_STEP };
+  }
+  if ((edge === 'l' && step < 0) || (edge === 'r' && step > 0)) return { edge, at };
+  return { edge: at === 0 ? 't' : 'b', at: edge === 'l' ? KEY_STEP : 1 - KEY_STEP };
+}
+
+// ---- colours ----
+
+function luminance(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  const [r, g, b] = [n >> 16, (n >> 8) & 0xff, n & 0xff].map((c) => {
+    c /= 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function contrastRatio(fg, bg) {
+  const [a, b] = [luminance(fg), luminance(bg)].sort((x, y) => y - x);
+  return (a + 0.05) / (b + 0.05);
+}
+
+function letterColor(id) {
+  let h = 0;
+  for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return `hsl(${h % 360} 55% 45%)`;
+}
+
+// ---- storage ----
+
+const iconKey = (id) => `icon:${id}`;
+
+async function getSites() {
+  const { sites = [] } = await chrome.storage.sync.get('sites');
+  return sites;
+}
+
+async function saveSites(sites) {
+  await chrome.storage.sync.set({ sites });
+}
+
+async function addSite(id, name) {
+  const sites = await getSites();
+  if (sites.some((s) => s.id === id)) throw new Error('This app is already in the list.');
+  sites.push({ id, name });
+  await saveSites(sites);
+}
+
+async function removeSite(id) {
+  await saveSites((await getSites()).filter((s) => s.id !== id));
+}
+
+async function getSettings() {
+  return chrome.storage.sync.get({ position: DEFAULT_POSITION, colors: DEFAULT_COLORS });
+}
+
+// -> {id: {data, pinned}}
+async function getIcons(ids) {
+  const got = await chrome.storage.local.get(ids.map(iconKey));
+  return Object.fromEntries(ids.filter((id) => got[iconKey(id)]).map((id) => [id, got[iconKey(id)]]));
+}
+
+async function setIcon(id, data, pinned = false) {
+  await chrome.storage.local.set({ [iconKey(id)]: { data, pinned } });
+}
+
+async function clearIcon(id) {
+  await chrome.storage.local.remove(iconKey(id));
+}
+
+async function pruneIcons() {
+  const ids = new Set((await getSites()).map((s) => s.id));
+  const all = await chrome.storage.local.get(null);
+  const stale = Object.keys(all).filter((k) => k.startsWith('icon:') && !ids.has(k.slice(5)));
+  if (stale.length) await chrome.storage.local.remove(stale);
+}
+
+function blobToDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+    r.readAsDataURL(blob);
+  });
+}
+
+if (typeof module !== 'undefined') {
+  module.exports = {
+    DEFAULT_POSITION, BUTTON_SIZE, MARGIN, CORNER_SNAP,
+    base58Decode, isContractId, parseContractId, appUrl, pickIcon,
+    snapToBorder, positionToCss, keyMove, contrastRatio, letterColor,
+  };
+}
