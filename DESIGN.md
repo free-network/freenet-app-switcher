@@ -1,7 +1,7 @@
 # Freenet App Switcher — Design
 
-A Chrome/Firefox extension that puts a 3×3 dot button in a corner of every
-Freenet web app page. It opens a grid of saved apps (icon + name). Apps are added
+A Chrome/Firefox extension that puts a 3×3 dot button on the screen border of every
+Freenet web app page. It can be dragged anywhere along the border and locks into corners. It opens a grid of saved apps (icon + name). Apps are added
 from the app itself or from the settings page.
 
 Targets the Rust Freenet (freenet.org, freenet-core) only.
@@ -41,7 +41,7 @@ only the **contract id**.
 | Area             | Key         | Value                     | Why                                        |
 |------------------|-------------|---------------------------|--------------------------------------------|
 | `storage.sync`   | `sites`     | `[{id, name}]`, in order  | The list syncs across devices              |
-| `storage.sync`   | `corner`    | `"tl" \| "tr" \| "bl" \| "br"` | Default `"br"`                        |
+| `storage.sync`   | `position`  | `{edge, at}`, see "Button position" | Default `{edge: "b", at: 1}` (bottom-right corner) |
 | `storage.local`  | `icon:<id>` | data URL                  | Icons are large and per-device; never synced |
 | `storage.local`  | `gateway`   | last seen gateway origin  | Lets the settings page open apps           |
 
@@ -89,10 +89,10 @@ current icon or the fallback. They never block the panel.
 
 - Mounted inside a **closed Shadow DOM** on a host element with an all-unset
   style, so page CSS can't leak in or out.
-- The button is a 3×3 grid of dots, `position: fixed`, in the configured corner,
-  with a high `z-index`.
-- The panel is a grid of tiles (icon + name, ellipsised). It opens toward the
-  centre of the screen from the corner.
+- The button is a 3×3 grid of dots, `position: fixed` on the viewport border at
+  the stored position (see "Button position"), with a high `z-index`.
+- The panel is a grid of tiles (icon + name, ellipsised). It opens from the
+  button toward the centre of the screen, and is clamped inside the viewport.
 - The last tiles are:
   - **"+ Add this app"** or **"− Remove this app"**, depending on whether the
     current contract is saved. Adding uses `document.title` as the name; it can
@@ -104,7 +104,46 @@ current icon or the fallback. They never block the panel.
   links and can be reached with Tab. Focus returns to the button when the panel
   closes.
 - **Live updates:** `storage.onChanged` re-renders the panel and moves the
-  button when the corner changes, in every open tab.
+  button when its position changes, in every open tab.
+
+### Button position (dragging)
+
+The button is always attached to the viewport border. It can sit anywhere along
+an edge, and locks into a corner when dropped near one.
+
+- **Model:** `{edge, at}`.
+  - `edge` is `"t" | "r" | "b" | "l"`.
+  - `at` is a fraction from 0 to 1 along that edge: left→right for top and
+    bottom, top→bottom for left and right. `at` is 0 or 1 exactly when the
+    button is locked into a corner.
+  - Fractions keep the button in the same relative spot when the window is
+    resized, and on synced devices with other screen sizes.
+  - The button is inset by a fixed margin (8px) from the edge, and from the
+    corner when `at` is 0 or 1.
+- **Snapping** (`snapToBorder(x, y, w, h)` in `sites.js`, a pure function):
+  1. If the pointer is within `CORNER_SNAP` (64px) of a corner on both axes,
+     the result is that corner.
+  2. Otherwise the pointer is projected onto the nearest edge, and `at` is its
+     position along that edge, clamped so that the button stays fully on
+     screen.
+- **Drag interaction:**
+  - Uses pointer events with `setPointerCapture`, so mouse, touch and pen all
+    work.
+  - A press becomes a drag only after the pointer moves 5px. Anything less is a
+    click and toggles the panel. This keeps clicks from being taken as tiny
+    drags.
+  - While dragging, the button follows `snapToBorder` live, so it slides along
+    the border and visibly locks into corners. The panel closes when a drag
+    starts.
+  - On release, the position is written to `storage.sync` once, not on every
+    move.
+  - `touch-action: none` and `user-select: none` on the button stop the page
+    from scrolling or selecting text during a drag.
+- **Keyboard:** while the button has focus, Shift + arrow keys move it along
+  the border in steps of 5% (stopping in each corner), so it can be repositioned
+  without a pointer.
+- **Reset:** the settings page has "Reset button position", which sets it back
+  to the default.
 
 ### Settings page (`options.html`, `options.js`)
 
@@ -112,7 +151,8 @@ current icon or the fallback. They never block the panel.
   validates it. The name is required.
 - **Per-app row:** icon, editable name, up and down buttons, icon upload or
   clear, and remove.
-- **Corner picker:** four radio buttons.
+- **Reset button position:** the position itself is set by dragging the button
+  on an app page.
 - **Duplicate ids** are rejected with an inline message.
 
 ## Modules
@@ -120,10 +160,11 @@ current icon or the fallback. They never block the panel.
 ```
 manifest.json
 background.js     openOptionsPage on message
-sites.js          parseContractId, getSites/saveSites, getIcon/setIcon/pruneIcons, findIconUrl(doc, base)
-content.js        button, panel, add/remove, icon refresh + fill
+sites.js          parseContractId, getSites/saveSites, getIcon/setIcon/pruneIcons, findIconUrl(doc, base),
+                  snapToBorder, positionToCss
+content.js        button (incl. drag), panel, add/remove, icon refresh + fill
 options.html/.js  settings page
-sites.test.mjs    node --test: parseContractId, findIconUrl
+sites.test.mjs    node --test: parseContractId, findIconUrl, snapToBorder (corner lock, edge projection, clamping)
 ```
 
 `sites.js` is shared by the content script and the settings page. It is listed
