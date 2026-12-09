@@ -199,7 +199,7 @@ an edge, and locks into a corner when dropped near one.
 
 ```
 manifest.json
-background.js     openOptionsPage on message
+background.js     openOptionsPage on message; prune orphaned icons on start and on sites change
 sites.js          parseContractId, getSites/saveSites, getIcon/setIcon/pruneIcons, findIconUrl(doc, base),
                   snapToBorder, positionToCss
 content.js        role switch; shell: button (incl. drag), panel, add/remove; app frame: icon refresh
