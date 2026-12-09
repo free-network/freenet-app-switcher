@@ -124,7 +124,10 @@
       .tile:focus-visible { outline: 2px solid Highlight; }
       .tile[aria-current] .name { font-weight: 600; }
       a.tile { touch-action: none; -webkit-user-drag: none; user-select: none; -webkit-user-select: none; }
-      a.tile.dragging { opacity: 0.5; cursor: grabbing; }
+      a.tile.dragging {
+        position: relative; z-index: 1; pointer-events: none; cursor: grabbing;
+        background: Canvas; box-shadow: 0 6px 16px rgb(0 0 0 / 0.3); scale: 1.05;
+      }
       .icon {
         width: 40px; height: 40px; border-radius: 8px; object-fit: contain;
         display: grid; place-items: center; color: #fff; font-size: 18px; font-weight: 600;
@@ -162,16 +165,24 @@
     let position = DEFAULT_POSITION;
     // storage.onChanged also reports this tab's own writes, possibly after
     // newer local moves (fast Shift+arrow presses); those echoes are ignored.
-    const ownWrites = new Map(); // JSON -> expiry
+    // Firefox reports every write, even of an unchanged value, so unchanged
+    // positions are not written and each write is counted.
+    const ownWrites = new Map(); // JSON -> {n, expiry}
+    let lastSaved = null;
     const savePosition = () => {
-      ownWrites.set(JSON.stringify(position), Date.now() + 5000);
+      const k = JSON.stringify(position);
+      if (k === lastSaved) return;
+      lastSaved = k;
+      const w = ownWrites.get(k);
+      ownWrites.set(k, { n: (w?.n ?? 0) + 1, expiry: Date.now() + 5000 });
       chrome.storage.sync.set({ position });
     };
     const isOwnWrite = (value) => {
       const k = JSON.stringify(value);
-      const fresh = (ownWrites.get(k) ?? 0) > Date.now();
-      ownWrites.delete(k);
-      return fresh;
+      const w = ownWrites.get(k);
+      if (!w) return false;
+      if (--w.n <= 0) ownWrites.delete(k);
+      return w.expiry > Date.now();
     };
     let drag = null;
     let suppressClick = false;
@@ -398,14 +409,47 @@
     // Drag a tile onto another tile's place (pointer events, so touch works
     // too), or Shift+arrows on a focused tile. The shield is up while the panel
     // is open, so moves over the app iframe still arrive here.
+    // The dragged tile follows the pointer (a transform on top of its slot);
+    // the others slide to their new slots (FLIP via element.animate()).
     let tileDrag = null;
+    let settling = false; // dropped tile gliding into place; re-render after
     let suppressTileClick = false;
-    const tileKeys = () => [...grid.querySelectorAll('a.tile')].map((t) => t.dataset.key);
+    const SLIDE_MS = 160;
+    const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+    const allTiles = () => [...grid.querySelectorAll('a.tile')];
+    const tileKeys = () => allTiles().map((t) => t.dataset.key);
+
+    // Moves `tile` next to `over`, sliding the tiles in between.
+    function reorder(tile, over) {
+      const others = allTiles().filter((t) => t !== tile);
+      const before = new Map(others.map((t) => [t, t.getBoundingClientRect()]));
+      const tiles = allTiles();
+      tiles.indexOf(tile) < tiles.indexOf(over) ? over.after(tile) : over.before(tile);
+      if (reducedMotion.matches) return;
+      for (const t of others) {
+        const a = before.get(t);
+        const b = t.getBoundingClientRect();
+        if (a.left === b.left && a.top === b.top) continue;
+        t.animate(
+          [{ transform: `translate(${a.left - b.left}px, ${a.top - b.top}px)` }, { transform: 'none' }],
+          { duration: SLIDE_MS, easing: 'ease-out' },
+        );
+      }
+    }
+
+    // Keeps the grabbed point of the tile under the pointer.
+    function follow(e) {
+      const { tile, grabX, grabY } = tileDrag;
+      tile.style.transform = 'none';
+      const slot = tile.getBoundingClientRect();
+      tile.style.transform = `translate(${e.clientX - grabX - slot.left}px, ${e.clientY - grabY - slot.top}px)`;
+    }
 
     grid.addEventListener('pointerdown', (e) => {
       const tile = e.target.closest('a.tile');
       if (!tile || e.button !== 0) return;
-      tileDrag = { tile, x: e.clientX, y: e.clientY, moved: false };
+      const r = tile.getBoundingClientRect();
+      tileDrag = { tile, x: e.clientX, y: e.clientY, grabX: e.clientX - r.left, grabY: e.clientY - r.top, moved: false };
       tile.setPointerCapture(e.pointerId);
     });
     root.addEventListener('pointermove', (e) => {
@@ -414,13 +458,24 @@
       if (!tileDrag.moved) {
         if (Math.hypot(e.clientX - tileDrag.x, e.clientY - tileDrag.y) < 5) return;
         tileDrag.moved = true;
-        tile.classList.add('dragging');
+        tile.classList.add('dragging'); // pointer-events: none, so hit tests see what's below
       }
       const over = root.elementFromPoint(e.clientX, e.clientY)?.closest?.('a.tile');
-      if (!over || over === tile || over.parentNode !== grid) return;
-      const tiles = [...grid.querySelectorAll('a.tile')];
-      tiles.indexOf(tile) < tiles.indexOf(over) ? over.after(tile) : over.before(tile);
+      // A tile still sliding away passes under the pointer; ignore it, or the
+      // two would swap back and forth.
+      if (over && over !== tile && over.parentNode === grid && !over.getAnimations().length) reorder(tile, over);
+      follow(e);
     });
+
+    // Glides the dropped tile from under the pointer into its slot.
+    async function settle(tile) {
+      const from = tile.style.transform;
+      tile.style.transform = '';
+      if (!from || reducedMotion.matches) return;
+      await tile.animate([{ transform: from }, { transform: 'none' }], { duration: SLIDE_MS, easing: 'ease-out' })
+        .finished.catch(() => {});
+    }
+
     const endTileDrag = async () => {
       if (!tileDrag) return;
       const { tile, moved } = tileDrag;
@@ -429,12 +484,19 @@
       if (!moved) return;
       suppressTileClick = true; // the click that ends a drag must not navigate
       setTimeout(() => (suppressTileClick = false));
-      await saveSites(orderSites(await getSites(), tileKeys()));
+      settling = true;
+      try {
+        await Promise.all([saveSites(orderSites(await getSites(), tileKeys())), settle(tile)]);
+      } finally {
+        settling = false;
+        renderGrid(); // held back while settling (see onChanged)
+      }
     };
     root.addEventListener('pointerup', () => endTileDrag().catch((e) => console.error(LOG, e)));
     root.addEventListener('pointercancel', () => {
       if (!tileDrag) return;
       tileDrag.tile.classList.remove('dragging');
+      tileDrag.tile.style.transform = '';
       tileDrag = null;
       renderGrid(); // restore the stored order
     });
@@ -469,10 +531,11 @@
       if (area === 'sync') {
         if (changes.position && !drag && !isOwnWrite(changes.position.newValue)) {
           position = changes.position.newValue || DEFAULT_POSITION;
+          lastSaved = JSON.stringify(position);
           applyPosition(position);
         }
         if (changes.colors) applyColors(changes.colors.newValue || DEFAULT_COLORS);
-        if (changes.sites && !tileDrag?.moved) renderGrid();
+        if (changes.sites && !tileDrag?.moved && !settling) renderGrid();
       } else if (area === 'local' && Object.keys(changes).some((k) => k.startsWith('icon:'))) {
         renderGrid();
       }
@@ -482,6 +545,7 @@
     chrome.storage.local.set({ gateway: location.origin });
     getSettings().then((s) => {
       position = s.position;
+      lastSaved = JSON.stringify(position);
       applyPosition(position);
       applyColors(s.colors);
     });

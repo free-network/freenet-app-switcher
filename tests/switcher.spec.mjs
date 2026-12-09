@@ -132,9 +132,20 @@ test('rearrange tiles by dragging them, and with Shift+arrows', async ({ page })
   const to = await s.tile(siteTitle).boundingBox();
   await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
   await page.mouse.down();
+  // Mid-drag the tile is carried along under the pointer.
+  const mid = { x: (from.x + to.x) / 2 + from.width / 2, y: from.y + from.height / 2 + 15 };
+  await page.mouse.move(mid.x, mid.y, { steps: 6 });
+  const carried = await s.tile(atlasTitle).boundingBox();
+  near(carried.x + carried.width / 2, mid.x, 6);
+  near(carried.y + carried.height / 2, mid.y, 6);
   await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 10 });
   await page.mouse.up();
   await expect.poll(names).toEqual([atlasTitle, siteTitle]);
+  // ...and settles into its new slot.
+  await expect.poll(async () => {
+    const b = await s.tile(atlasTitle).boundingBox(); // null while the grid re-renders
+    return b && [Math.round(b.x), Math.round(b.y)];
+  }).toEqual([Math.round(to.x), Math.round(to.y)]);
   await expect(page).toHaveURL(appUrl(APPS.atlas)); // the drop did not follow the link
   await expect(s.panel).toBeVisible();
 
