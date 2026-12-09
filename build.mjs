@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
-const FILES = ['background.js', 'content.js', 'sites.js', 'options.html', 'options.js', 'popup.html', 'popup.js', 'icons'];
+const FILES = ['background.js', 'content.js', 'sites.js', 'switcher.js', 'options.html', 'options.js', 'popup.html', 'popup.js', 'icons'];
 
 export async function build() {
   const manifest = JSON.parse(await readFile(path.join(ROOT, 'manifest.json'), 'utf8'));

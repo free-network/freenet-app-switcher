@@ -486,6 +486,27 @@ test('toolbar popup: scrollable 3×3 grid; tiles open apps on the last gateway',
   await popup.locator('#grid a.tile').last().scrollIntoViewIfNeeded();
   await expect(popup.locator('#grid a.tile').last()).toBeInViewport();
 
+  // Same switcher as on the page: Settings action, keyboard reordering.
+  await expect(popup.locator('#grid [data-action="Settings"]')).toBeVisible();
+  const order = () => popup.locator('#grid a.tile .name').allTextContents();
+  const first = (await order())[0];
+  await popup.locator('#grid a.tile').first().focus();
+  await popup.keyboard.press('Shift+ArrowRight');
+  await expect.poll(async () => (await order())[1]).toBe(first);
+  await expect(popup.locator('#grid a.tile').nth(1)).toBeFocused();
+  await popup.keyboard.press('Shift+ArrowLeft');
+  await expect.poll(async () => (await order())[0]).toBe(first);
+
+  // The popup saves whole apps with the root title it asks the app tab for.
+  const answer = await popup.evaluate(async (id) => {
+    for (const t of await chrome.tabs.query({})) {
+      const r = await chrome.tabs.sendMessage(t.id, { type: 'appTitle', id }).catch(() => null);
+      if (r) return r;
+    }
+    return null;
+  }, APPS.site);
+  expect(answer).toEqual({ title: siteTitle });
+
   // A tile opens its app; the popup tab isn't an app page, so a new tab.
   const tile = popup.locator('#grid a.tile', { hasText: 'Page 3' });
   await expect(tile).toHaveAttribute('href', `${appUrl(APPS.site)}about/p3/`);

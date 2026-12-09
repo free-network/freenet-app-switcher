@@ -272,19 +272,31 @@ an edge, and locks into a corner when dropped near one.
 
 ### Toolbar popup (`popup.html`, `popup.js`)
 
-Clicking the extension's toolbar icon opens the saved apps as a 3-column grid,
-in the panel's look. Three rows (3×3) are visible; more apps scroll
-vertically. Below it, "⚙ Settings".
+Clicking the extension's toolbar icon opens the same switcher as the in-page
+panel, as a scrollable 3×3 view: three rows are visible, more apps scroll
+vertically. Both use `switcher.js` (see "Shared switcher").
 
 - **Where a tile opens:** if the active tab is a Freenet app page, in that tab
   on its gateway; otherwise in a new tab on the last used gateway (`gateway` in
   `storage.local`), or `http://127.0.0.1:7509` (the node's default) before any
   app page has been visited. Ctrl/⌘/Shift-click or middle-click always opens a
   new tab. The popup closes after opening.
-- The tile for the active tab's app or page is marked `aria-current`.
-- Live: re-renders on `sites` and icon changes.
-- Not here (yet): reordering and adding the current app; the in-page panel and
-  settings do those.
+- When the active tab is an app page, the popup offers the same Add/Remove
+  actions and sub-page choice as the panel. For a whole app's root title it
+  messages the tab (`{type: 'appTitle', id}`); the tab's switcher fetches it
+  same-origin, as the popup has no host permissions. Page titles come from
+  `tab.title` (activeTab).
+
+### Shared switcher (`switcher.js`)
+
+The in-page panel is the reference implementation; its grid lives in
+`switcher.js` and the popup reuses it unchanged: tiles, icons and letter
+fallback, Add/Remove and the sub-page choice, drag and Shift+arrow
+rearranging with the animations, focus keeping, live re-rendering and the
+styles (`SWITCHER_CSS`). `createSwitcher(root, grid, env)` takes an `env` for
+what differs (current page, link origin, titles, navigation, settings). The
+panel keeps only what is panel-specific: the button, its dragging, the
+shield, opening/closing and placement.
 
 ### Icon
 
@@ -329,8 +341,9 @@ manifest.json
 background.js     openOptionsPage on message; prune orphaned icons on start and on sites change
 sites.js          parseAppUrl/parseContractId, appUrl, samePage/siteKey, moveSite/orderSites,
                   pickIcon, snapToBorder, positionToCss, keyMove, contrastRatio, storage helpers
-content.js        role switch; shell: button (drag, keys), panel, add/remove, sub-page choice,
-                  tile rearranging; app frame: icon refresh
+switcher.js       the app grid shared by panel and popup (createSwitcher, SWITCHER_CSS)
+content.js        role switch; shell: button (drag, keys), panel around switcher.js, appTitle
+                  messages; app frame: icon refresh
 options.html/.js  settings page
 popup.html/.js    toolbar popup
 icons/            icon.svg + rendered PNGs (make-icons.mjs)

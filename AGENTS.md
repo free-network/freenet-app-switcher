@@ -25,6 +25,10 @@ temp dir and never uses one on 7509. `KEEP_NODE_DIR=1` keeps its data and log.
   options page and background (no modules, no bundler). Pure helpers are
   exported at the bottom for `sites.test.mjs`; add tests there for any new
   pure logic.
+- `switcher.js`: the app grid (tiles, add/remove, rearranging, styles) shared
+  by the in-page panel and the toolbar popup. The panel is the reference:
+  change behaviour here, not in one of them; per-side differences go through
+  `env`.
 - `content.js`: one script, two roles. The top frame is the node's *shell*
   page (button, panel); the sandboxed `?__sandbox=1` iframe is the app (icon
   refresh only).
