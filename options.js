@@ -15,8 +15,30 @@ function el(tag, attrs = {}, ...children) {
 
 preview.append(...Array.from({ length: 9 }, () => el('span')));
 
-function button(label, onClick, attrs = {}) {
-  const b = el('button', { type: 'button', ...attrs }, label);
+// Material Symbols (Apache-2.0), 960-unit viewBox.
+const ICONS = {
+  up: 'M440-160v-487L216-423l-56-57 320-320 320 320-56 57-224-224v487h-80Z',
+  down: 'M440-800v487L216-537l-56 57 320 320 320-320-56-57-224 224v-487h-80Z',
+  image: 'M200-120q-33 0-56.5-23.5T120-200v-560q0-33 23.5-56.5T200-840h560q33 0 56.5 23.5T840-760v560q0 33-23.5 56.5T760-120H200Zm0-80h560v-560H200v560Zm40-80h480L570-480 450-320l-90-120-120 160Zm-40 80v-560 560Z',
+  clear: 'm256-200-56-56 224-224-224-224 56-56 224 224 224-224 56 56-224 224 224 224-56 56-224-224-224 224Z',
+  delete: 'M280-120q-33 0-56.5-23.5T200-200v-520h-40v-80h200v-40h240v40h200v80h-40v520q0 33-23.5 56.5T680-120H280Zm400-600H280v520h400v-520ZM360-280h80v-360h-80v360Zm160 0h80v-360h-80v360ZM280-720v520-520Z',
+};
+
+function svgIcon(name) {
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', '0 -960 960 960');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(NS, 'path');
+  path.setAttribute('d', ICONS[name]);
+  svg.append(path);
+  return svg;
+}
+
+// Icon button; `label` is its accessible name and tooltip.
+function iconButton(icon, label, onClick, disabled = false) {
+  const b = el('button', { type: 'button', class: 'icon-btn', 'aria-label': label, title: label }, svgIcon(icon));
+  if (disabled) b.disabled = true;
   b.addEventListener('click', onClick);
   return b;
 }
@@ -79,37 +101,66 @@ async function renderSites() {
     return el('li', { 'data-id': s.id, 'data-path': s.path || '' },
       img,
       el('span', { class: 'meta' }, name, idLine, error),
-      button('↑', () => move(key(s), -1), { 'aria-label': `Move ${s.name} up`, ...(i === 0 ? { disabled: '' } : {}) }),
-      button('↓', () => move(key(s), 1), { 'aria-label': `Move ${s.name} down`, ...(i === sites.length - 1 ? { disabled: '' } : {}) }),
       file,
-      button('Icon…', () => file.click(), { 'aria-label': `Upload icon for ${s.name}` }),
-      ...(icon?.pinned ? [button('Clear icon', () => clearIcon(s.id), { 'aria-label': `Clear uploaded icon for ${s.name}` })] : []),
-      button('Remove', () => removeSite(s.id, s.path), { 'aria-label': `Remove ${s.name}` }),
+      el('span', { class: 'actions' },
+        iconButton('up', `Move ${s.name} up`, () => move(key(s), -1), i === 0),
+        iconButton('down', `Move ${s.name} down`, () => move(key(s), 1), i === sites.length - 1),
+        iconButton('image', `Upload icon for ${s.name}`, () => file.click()),
+        ...(icon?.pinned ? [iconButton('clear', `Clear uploaded icon for ${s.name}`, () => clearIcon(s.id))] : []),
+        iconButton('delete', `Remove ${s.name}`, () => removeSite(s.id, s.path)),
+      ),
     );
   }));
 }
 
+// The page itself uses the button colours as its primary colours.
 function showColors({ fg: f, bg: b }) {
   preview.style.background = b;
   preview.style.setProperty('--fg', f);
+  document.documentElement.style.setProperty('--primary', b);
+  document.documentElement.style.setProperty('--on-primary', f);
   const ratio = contrastRatio(f, b);
   $('#contrast').textContent = ratio < 3
     ? `Low contrast (${ratio.toFixed(1)}:1). The dots may be hard to see; 3:1 or more is recommended.`
     : '';
 }
 
+const opacity = $('#opacity');
+function showOpacity(o) {
+  preview.style.opacity = String(o);
+  $('#opacity-value').textContent = `${Math.round(o * 100)}%`;
+}
+
+const padding = $('#padding');
+function showPadding(px) {
+  const size = `${buttonSize(px)}px`;
+  preview.style.width = preview.style.height = size;
+  $('#padding-value').textContent = `${px} px`;
+}
+
 async function renderColors() {
-  const { colors } = await getSettings();
+  const { colors, opacity: o, padding: px } = await getSettings();
   fg.value = colors.fg;
   bg.value = colors.bg;
+  opacity.value = String(Math.round(o * 100));
+  padding.value = String(px);
   showColors(colors);
+  showOpacity(o);
+  showPadding(px);
 }
+
+// Preview on input, save on change (sync storage has write rate limits).
+opacity.addEventListener('input', () => showOpacity(clampOpacity(opacity.value / 100)));
+opacity.addEventListener('change', () => chrome.storage.sync.set({ opacity: clampOpacity(opacity.value / 100) }));
+padding.addEventListener('input', () => showPadding(clampPadding(padding.value)));
+padding.addEventListener('change', () => chrome.storage.sync.set({ padding: clampPadding(padding.value) }));
 
 for (const input of [fg, bg]) {
   input.addEventListener('input', () => showColors({ fg: fg.value, bg: bg.value }));
   input.addEventListener('change', () => chrome.storage.sync.set({ colors: { fg: fg.value, bg: bg.value } }));
 }
-$('#reset-colors').addEventListener('click', () => chrome.storage.sync.set({ colors: DEFAULT_COLORS }));
+$('#reset-look').addEventListener('click', () =>
+  chrome.storage.sync.set({ colors: DEFAULT_COLORS, opacity: DEFAULT_OPACITY, padding: DEFAULT_PADDING }));
 $('#reset-position').addEventListener('click', () => chrome.storage.sync.set({ position: DEFAULT_POSITION }));
 
 // A URL with a sub-page asks whether to save the whole app or just that page.
@@ -146,7 +197,7 @@ $('#add').addEventListener('submit', async (e) => {
 });
 
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'sync' && changes.colors) renderColors();
+  if (area === 'sync' && (changes.colors || changes.opacity || changes.padding)) renderColors();
   if ((area === 'sync' && changes.sites) || (area === 'local' && Object.keys(changes).some((k) => k.startsWith('icon:') || k === 'gateway'))) {
     renderSites();
   }

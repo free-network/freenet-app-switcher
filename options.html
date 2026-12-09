@@ -2,66 +2,186 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Freenet App Switcher – Settings</title>
 <style>
-  :root { color-scheme: light dark; font: 14px/1.4 system-ui, sans-serif; }
-  body { max-width: 720px; margin: 2rem auto; padding: 0 1rem; }
-  h1 { font-size: 1.4rem; }
-  h2 { font-size: 1.1rem; margin-top: 2rem; }
-  ul { list-style: none; padding: 0; }
-  li { display: flex; align-items: center; gap: 0.5rem; padding: 0.4rem 0; border-bottom: 1px solid color-mix(in srgb, CanvasText 12%, transparent); }
-  .icon { width: 32px; height: 32px; border-radius: 6px; object-fit: contain; flex: none;
-          display: grid; place-items: center; color: #fff; font-weight: 600; }
-  li input[type=text] { flex: 1; min-width: 0; }
-  .id { font-family: ui-monospace, monospace; font-size: 0.8em; opacity: 0.7; }
+  /* Material 3 look in the switcher's scheme: system light/dark surfaces like
+     the panel, and the configured button colours as primary / on-primary
+     (set live by options.js). */
+  :root {
+    color-scheme: light dark;
+    --primary: #3a7bcb;
+    --on-primary: #ffffff;
+    --primary-text: color-mix(in srgb, var(--primary) 75%, CanvasText);
+    --surface: Canvas;
+    --on-surface: CanvasText;
+    --surface-1: color-mix(in srgb, var(--primary) 5%, Canvas);
+    --surface-2: color-mix(in srgb, var(--primary) 9%, Canvas);
+    --muted: color-mix(in srgb, CanvasText 68%, transparent);
+    --outline: color-mix(in srgb, CanvasText 38%, transparent);
+    --outline-variant: color-mix(in srgb, CanvasText 12%, transparent);
+    --state-hover: color-mix(in srgb, CanvasText 8%, transparent);
+    --error: #b3261e;
+    --radius: 12px;
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) { :root { --error: #f2b8b5; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--surface); color: var(--on-surface); }
+
+  .appbar-preview { width: 58px; height: 58px; display: grid; place-items: center; flex: none; }
+  .appbar {
+    position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 16px;
+    padding: 12px 24px; background: var(--surface-2);
+  }
+  .appbar h1 { margin: 0; font-size: 1.375rem; font-weight: 500; }
+  .appbar p { margin: 0; color: var(--muted); }
+  main { max-width: 760px; margin: 24px auto 48px; padding: 0 16px; display: grid; gap: 16px; }
+
+  .card {
+    background: var(--surface-1); border-radius: var(--radius); padding: 16px 20px 20px;
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.18), 0 1px 3px 1px rgb(0 0 0 / 0.08);
+  }
+  .card h2 { margin: 4px 0 12px; font-size: 1rem; font-weight: 600; letter-spacing: 0.01em; }
+  .hint { margin: 8px 0 0; color: var(--muted); }
+  .error, .warn { color: var(--error); margin: 8px 0 0; }
+  .error:empty, .warn:empty { display: none; }
+
+  /* app list */
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--outline-variant); }
+  li:last-child { border-bottom: 0; }
+  .icon {
+    width: 40px; height: 40px; border-radius: 8px; object-fit: contain; flex: none;
+    display: grid; place-items: center; color: #fff; font-size: 18px; font-weight: 600;
+  }
   .meta { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-  form { display: flex; gap: 0.5rem; flex-wrap: wrap; }
-  form input:not([type=radio]) { flex: 1 1 14rem; }
-  fieldset { flex-basis: 100%; border: 0; padding: 0; margin: 0; display: flex; gap: 1rem; flex-wrap: wrap; }
+  .meta input {
+    font: inherit; font-size: 1rem; color: inherit; background: transparent; border: 0;
+    border-bottom: 1px solid transparent; border-radius: 4px 4px 0 0; padding: 4px 6px; margin-left: -6px;
+  }
+  .meta input:hover { background: var(--state-hover); border-bottom-color: var(--outline); }
+  .meta input:focus { outline: none; background: var(--state-hover); border-bottom: 2px solid var(--primary-text); }
+  .id {
+    font: 0.75rem ui-monospace, monospace; color: var(--muted); overflow: hidden; text-overflow: ellipsis;
+    white-space: nowrap; text-decoration: none;
+  }
+  a.id:hover { text-decoration: underline; }
+  .actions { display: flex; flex: none; }
+
+  /* buttons */
+  button { font: inherit; cursor: pointer; }
+  .filled, .tonal, .text {
+    height: 40px; padding: 0 20px; border: 0; border-radius: 20px; font-weight: 600; letter-spacing: 0.01em;
+  }
+  .filled { background: var(--primary); color: var(--on-primary); }
+  .filled:hover { background: color-mix(in srgb, var(--primary) 88%, var(--on-primary)); box-shadow: 0 1px 3px rgb(0 0 0 / 0.3); }
+  .tonal { background: color-mix(in srgb, var(--primary) 18%, Canvas); color: CanvasText; }
+  .tonal:hover { background: color-mix(in srgb, var(--primary) 26%, Canvas); }
+  .text { background: transparent; color: var(--primary-text); padding: 0 12px; }
+  .text:hover { background: color-mix(in srgb, var(--primary) 10%, transparent); }
+  .icon-btn {
+    width: 40px; height: 40px; border: 0; border-radius: 50%; background: transparent; color: var(--muted);
+    display: grid; place-items: center;
+  }
+  .icon-btn:hover { background: var(--state-hover); color: CanvasText; }
+  .icon-btn:disabled { opacity: 0.38; cursor: default; background: transparent; }
+  .icon-btn svg { width: 20px; height: 20px; fill: currentColor; }
+  :focus-visible { outline: 2px solid var(--primary-text); outline-offset: 2px; }
+
+  /* add form: filled text fields with visible labels */
+  form { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; }
+  .field { flex: 1 1 14rem; display: flex; flex-direction: column; }
+  .field span { font-size: 0.75rem; color: var(--muted); padding: 0 12px 2px; }
+  .field input {
+    font: inherit; font-size: 1rem; color: inherit; border: 0; border-bottom: 1px solid var(--outline);
+    border-radius: 4px 4px 0 0; padding: 10px 12px; background: color-mix(in srgb, CanvasText 6%, transparent);
+  }
+  .field input:hover { background: color-mix(in srgb, CanvasText 10%, transparent); }
+  .field:focus-within span { color: var(--primary-text); }
+  .field input:focus { outline: none; border-bottom: 2px solid var(--primary-text); padding-bottom: 9px; }
+  fieldset { flex-basis: 100%; border: 0; padding: 0; margin: 0; display: flex; gap: 20px; flex-wrap: wrap; }
   fieldset[hidden] { display: none; }
-  legend { padding: 0; margin-bottom: 0.25rem; }
-  .error, .warn { color: #c62828; }
-  @media (prefers-color-scheme: dark) { .error, .warn { color: #ef9a9a; } }
-  .colors { display: flex; gap: 1.5rem; align-items: center; flex-wrap: wrap; }
-  .preview { width: 40px; height: 40px; border-radius: 50%; display: grid; grid-template-columns: repeat(3, 6px);
-             gap: 4px; place-content: center; box-shadow: 0 2px 6px rgb(0 0 0 / 0.35); }
+  legend { padding: 0; margin-bottom: 4px; color: var(--muted); }
+  input[type=radio], input[type=range] { accent-color: var(--primary); }
+  fieldset label { display: inline-flex; align-items: center; gap: 6px; }
+
+  /* button appearance */
+  .look { display: flex; gap: 24px; align-items: center; flex-wrap: wrap; }
+  .swatch { display: flex; align-items: center; gap: 10px; }
+  input[type=color] {
+    inline-size: 40px; block-size: 40px; padding: 0; border: 1px solid var(--outline); border-radius: 50%;
+    background: none; cursor: pointer;
+  }
+  input[type=color]::-webkit-color-swatch-wrapper { padding: 0; }
+  input[type=color]::-webkit-color-swatch { border: 0; border-radius: 50%; }
+  input[type=color]::-moz-color-swatch { border: 0; border-radius: 50%; }
+  .slider { display: flex; align-items: center; gap: 10px; }
+  .slider input { width: 160px; }
+  .slider output { min-width: 4ch; font-variant-numeric: tabular-nums; }
+  .preview {
+    width: 40px; height: 40px; transition: width 120ms, height 120ms; border-radius: 50%; flex: none; display: grid; grid-template-columns: repeat(3, 6px);
+    gap: 4px; place-content: center; box-shadow: 0 2px 6px rgb(0 0 0 / 0.35);
+  }
   .preview span { width: 6px; height: 6px; border-radius: 50%; background: var(--fg); }
-  .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .row-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
 </style>
 </head>
 <body>
-<h1>Freenet App Switcher</h1>
+<header class="appbar">
+  <div class="appbar-preview"><div class="preview" id="preview" aria-hidden="true"></div></div>
+  <div>
+    <h1>Freenet App Switcher</h1>
+    <p>Settings</p>
+  </div>
+</header>
 
-<h2>Apps</h2>
-<ul id="sites"></ul>
-<p id="empty" hidden>No apps yet. Add one below, or use “Add this app” in the switcher on an app page.</p>
+<main>
+  <section class="card" aria-labelledby="apps-h">
+    <h2 id="apps-h">Apps</h2>
+    <ul id="sites"></ul>
+    <p id="empty" class="hint" hidden>No apps yet. Add one below, or use “Add this app” in the switcher on an app page.</p>
+  </section>
 
-<h3>Add an app</h3>
-<form id="add">
-  <label class="visually-hidden" for="add-id">App URL or contract id</label>
-  <input id="add-id" placeholder="App URL or contract id" required>
-  <label class="visually-hidden" for="add-name">Name</label>
-  <input id="add-name" placeholder="Name" required>
-  <fieldset id="add-scope" hidden disabled>
-    <legend>This URL points to a page inside the app. Save:</legend>
-    <label><input type="radio" name="scope" value="app" required> The whole app</label>
-    <label><input type="radio" name="scope" value="page"> Just this page</label>
-  </fieldset>
-  <button type="submit">Add</button>
-</form>
-<p id="add-error" class="error" role="alert"></p>
+  <section class="card" aria-labelledby="add-h">
+    <h2 id="add-h">Add an app</h2>
+    <form id="add">
+      <label class="field"><span>App URL or contract id</span><input id="add-id" required></label>
+      <label class="field"><span>Name</span><input id="add-name" required></label>
+      <fieldset id="add-scope" hidden disabled>
+        <legend>This URL points to a page inside the app. Save:</legend>
+        <label><input type="radio" name="scope" value="app" required> The whole app</label>
+        <label><input type="radio" name="scope" value="page"> Just this page</label>
+      </fieldset>
+      <button type="submit" class="filled">Add</button>
+    </form>
+    <p id="add-error" class="error" role="alert"></p>
+  </section>
 
-<h2>Button</h2>
-<div class="colors">
-  <label>Foreground <input type="color" id="fg"></label>
-  <label>Background <input type="color" id="bg"></label>
-  <div class="preview" id="preview" aria-hidden="true"></div>
-  <button type="button" id="reset-colors">Reset colours</button>
-</div>
-<p id="contrast" class="warn" role="status"></p>
-<p>Drag the button on any app page to move it along the screen edge; drop it near a corner to lock it there.
-  With the button focused, Shift + arrow keys move it too.</p>
-<button type="button" id="reset-position">Reset button position</button>
+  <section class="card" aria-labelledby="button-h">
+    <h2 id="button-h">Button</h2>
+    <div class="look">
+      <label class="swatch"><input type="color" id="fg"> Foreground</label>
+      <label class="swatch"><input type="color" id="bg"> Background</label>
+      <label class="slider">Opacity
+        <input type="range" id="opacity" min="20" max="100" step="5">
+        <output id="opacity-value" for="opacity"></output>
+      </label>
+      <label class="slider">Inner margin
+        <input type="range" id="padding" min="2" max="16" step="1">
+        <output id="padding-value" for="padding"></output>
+      </label>
+    </div>
+    <p id="contrast" class="warn" role="status"></p>
+    <p class="hint">The button is fully opaque while you point at it, focus it or use it.</p>
+    <p class="hint">Drag the button on any app page to move it along the screen edge; drop it near a corner to lock
+      it there. With the button focused, Shift + arrow keys move it too.</p>
+    <div class="row-actions">
+      <button type="button" class="tonal" id="reset-look">Reset appearance</button>
+      <button type="button" class="text" id="reset-position">Reset button position</button>
+    </div>
+  </section>
+</main>
 
 <script src="sites.js"></script>
 <script src="options.js"></script>

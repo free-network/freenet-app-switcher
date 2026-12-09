@@ -77,6 +77,8 @@ only the **contract id**.
 |------------------|-------------|---------------------------|--------------------------------------------|
 | `storage.sync`   | `sites`     | `[{id, path, name}]`, in order | The list syncs across devices. `path` is `""` for a whole app, or a page inside it (see "Sub-pages") |
 | `storage.sync`   | `position`  | `{edge, at}`, see "Button position" | Default `{edge: "b", at: 1}` (bottom-right corner) |
+| `storage.sync`   | `opacity`   | number, 0.2–1             | Idle button opacity; default 1 |
+| `storage.sync`   | `padding`   | px, 2–16                  | Inner margin around the dots; default 7 (a 40px button) |
 | `storage.sync`   | `colors`    | `{fg, bg}` as `#rrggbb`   | Button colours; default `{fg: "#ffffff", bg: "#3a7bcb"}` (Freenet blue) |
 | `storage.local`  | `icon:<id>` | `{data, pinned}`          | Icons are large and per-device; never synced |
 | `storage.local`  | `gateway`   | last seen gateway origin  | Lets the settings page open apps           |
@@ -113,8 +115,10 @@ node is down or its port changes.
    contract from the network, and would depend on the internal `__sandbox=1`
    parameter from outside the shell.
 3. **Uploaded icon.** The settings page accepts an image file. It's stored in
-   `icon:<id>` with a flag (`{data, pinned: true}`) so that step 1 doesn't
-   overwrite it. Clearing the upload unpins it.
+   `icon:<id>` with a flag (`{data, pinned: true}`) and is never overwritten by
+   step 1: the frame checks the pin before fetching and again right before
+   writing, since an upload can happen while a fetch is in flight. Clearing the
+   upload unpins it.
 4. **Fallback.** If there's no icon, the tile shows the name's first letter on a
    colour derived from a hash of the id.
 5. **Cleanup.** The background script deletes every `icon:<id>` whose id is
@@ -143,6 +147,13 @@ current icon or the fallback. They never block the panel.
     `bg` ring), so it stays visible on any page.
   - Only the button is themed. The panel uses the system colour scheme
     (`prefers-color-scheme`).
+- **Opacity:** `--fas-opacity` on the idle button. It is fully opaque while
+  hovered, focused, open or dragged (a faint button must still be usable), with
+  a 150ms fade unless `prefers-reduced-motion`. Values are clamped to 20–100%
+  (`clampOpacity`) so the button can't be lost.
+- **Inner margin:** the padding around the 26px dot grid; the button size is
+  `26 + 2 × padding` (`buttonSize`). `snapToBorder` and `positionToCss` take the
+  size, so the button keeps its edge/corner position when it grows or shrinks.
 - The panel is a grid of tiles (icon + name, ellipsised). It opens from the
   button toward the centre of the screen, and is clamped inside the viewport.
 - The last tiles are:
@@ -259,6 +270,13 @@ an edge, and locks into a corner when dropped near one.
 
 ### Settings page (`options.html`, `options.js`)
 
+- **Look:** Material 3 style in plain CSS (no component library): an app bar
+  with a live preview of the button, elevated cards, filled text fields with
+  visible labels, filled/tonal/text buttons, and icon buttons (inline Material
+  Symbols paths). Surfaces follow the system light/dark scheme like the panel;
+  the configured button background and foreground are the page's primary and
+  on-primary colours, updated live while picking.
+
 - **Add:** accepts an app URL or a bare contract id; `parseAppUrl` validates
   it. The name is required. A URL to a page inside an app shows a required
   choice: **The whole app** or **Just this page**.
@@ -273,7 +291,9 @@ an edge, and locks into a corner when dropped near one.
   - Each change is saved to `storage.sync` on `change`, not `input`, which
     keeps writes within sync's rate limits while the picker is being dragged.
     The preview updates on `input`.
-  - "Reset colours" restores the defaults.
+  - Sliders for opacity (20–100%) and inner margin (2–16px); like the colours,
+    they preview on `input` and save on `change`.
+  - "Reset appearance" restores the default colours, opacity and margin.
   - If the two colours have a WCAG contrast ratio below 3:1, an inline warning
     appears. The colours are still saved, because the choice is the user's.
     The ratio comes from `contrastRatio(fg, bg)` in `sites.js`.

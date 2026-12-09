@@ -277,9 +277,52 @@ test('settings: rename, reorder, colours, reset position', async ({ page, extCon
   await expect(opts.locator('#contrast')).toHaveText('');
   await opts.locator('#fg').fill('#ffffff');
   await expect(opts.locator('#contrast')).toContainText('Low contrast');
-  await opts.getByRole('button', { name: 'Reset colours' }).click();
+  await opts.getByRole('button', { name: 'Reset appearance' }).click();
   await expect(s.button).toHaveCSS('background-color', 'rgb(58, 123, 203)');
   await expect(opts.locator('#contrast')).toHaveText('');
+
+  // The settings page takes the button colours as its own primary colour.
+  await opts.locator('#bg').fill('#ff8800');
+  await expect(opts.getByRole('button', { name: 'Add', exact: true })).toHaveCSS('background-color', 'rgb(255, 136, 0)');
+  await opts.getByRole('button', { name: 'Reset appearance' }).click();
+
+  // Opacity: idle button fades, full opacity while pointed at.
+  const setOpacity = (v) => opts.locator('#opacity').evaluate((el, v) => {
+    el.value = v;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  }, v);
+  await setOpacity('50');
+  await expect(opts.locator('#opacity-value')).toHaveText('50%');
+  await expect(s.button).toHaveCSS('opacity', '0.5');
+  await page.bringToFront();
+  await s.button.hover();
+  await expect(s.button).toHaveCSS('opacity', '1');
+  // (Not asserting the fade back: the mouse can only leave onto the app's
+  // out-of-process iframe, where Playwright's synthetic input leaves :hover set.)
+  await opts.getByRole('button', { name: 'Reset appearance' }).click();
+  await expect(s.button).toHaveCSS('opacity', '1');
+  await expect(opts.locator('#opacity-value')).toHaveText('100%');
+
+  // Inner margin: the button grows around the dots and stays in its corner.
+  const setRange = (sel, v) => opts.locator(sel).evaluate((el, v) => {
+    el.value = v;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  }, v);
+  const vp0 = page.viewportSize();
+  await opts.getByRole('button', { name: 'Reset button position' }).click(); // into the corner
+  await setRange('#padding', '12');
+  await expect(opts.locator('#padding-value')).toHaveText('12 px');
+  await expect.poll(async () => {
+    const b = await box(page);
+    return [Math.round(b.width), Math.round(b.height)];
+  }).toEqual([50, 50]);
+  const big = await box(page);
+  near(big.x + big.width, vp0.width - MARGIN);
+  near(big.y + big.height, vp0.height - MARGIN);
+  await opts.getByRole('button', { name: 'Reset appearance' }).click();
+  await expect.poll(async () => Math.round((await box(page)).width)).toBe(SIZE);
 
   // Reset position: back to bottom-right.
   await opts.getByRole('button', { name: 'Reset button position' }).click();

@@ -4,7 +4,15 @@
 
 const DEFAULT_POSITION = { edge: 'b', at: 1 };
 const DEFAULT_COLORS = { fg: '#ffffff', bg: '#3a7bcb' };
-const BUTTON_SIZE = 40;
+const DEFAULT_OPACITY = 1;
+const MIN_OPACITY = 0.2; // below this the button is too easy to lose
+// The button is the 3×3 dot grid (3×6px dots, 2×4px gaps) plus its inner
+// margin (padding) on each side; the default gives a 40px button.
+const DOTS_SIZE = 26;
+const DEFAULT_PADDING = 7;
+const MIN_PADDING = 2;
+const MAX_PADDING = 16;
+const BUTTON_SIZE = DOTS_SIZE + 2 * DEFAULT_PADDING;
 const MARGIN = 8;
 const CORNER_SNAP = 64;
 const KEY_STEP = 0.05;
@@ -119,14 +127,14 @@ const clamp01 = (v) => Math.min(1, Math.max(0, v));
 
 // Pointer (x, y) in a w×h viewport -> {edge, at}. Corners lock; elsewhere the
 // pointer is projected onto the nearest edge.
-function snapToBorder(x, y, w, h) {
+function snapToBorder(x, y, w, h, size = BUTTON_SIZE) {
   const nearL = x < CORNER_SNAP;
   const nearR = x > w - CORNER_SNAP;
   const nearT = y < CORNER_SNAP;
   const nearB = y > h - CORNER_SNAP;
   if ((nearL || nearR) && (nearT || nearB)) return { edge: nearT ? 't' : 'b', at: nearL ? 0 : 1 };
 
-  const along = (p, len) => clamp01((p - BUTTON_SIZE / 2 - MARGIN) / (len - BUTTON_SIZE - 2 * MARGIN));
+  const along = (p, len) => clamp01((p - size / 2 - MARGIN) / (len - size - 2 * MARGIN));
   const d = { t: y, b: h - y, l: x, r: w - x };
   const edge = Object.keys(d).reduce((a, b) => (d[b] < d[a] ? b : a));
   return { edge, at: edge === 't' || edge === 'b' ? along(x, w) : along(y, h) };
@@ -134,8 +142,8 @@ function snapToBorder(x, y, w, h) {
 
 // {edge, at} -> inline style for a position:fixed element. calc() keeps it
 // right on resize without a JS resize handler.
-function positionToCss({ edge, at }) {
-  const span = () => `calc(${MARGIN}px + (100% - ${BUTTON_SIZE + 2 * MARGIN}px) * ${at})`;
+function positionToCss({ edge, at }, size = BUTTON_SIZE) {
+  const span = () => `calc(${MARGIN}px + (100% - ${size + 2 * MARGIN}px) * ${at})`;
   const style = { top: 'auto', right: 'auto', bottom: 'auto', left: 'auto' };
   if (edge === 't' || edge === 'b') {
     style[edge === 't' ? 'top' : 'bottom'] = `${MARGIN}px`;
@@ -181,6 +189,18 @@ function contrastRatio(fg, bg) {
   return (a + 0.05) / (b + 0.05);
 }
 
+function clampPadding(v) {
+  const n = Math.round(Number(v));
+  return Number.isFinite(n) ? Math.min(MAX_PADDING, Math.max(MIN_PADDING, n)) : DEFAULT_PADDING;
+}
+
+const buttonSize = (padding) => DOTS_SIZE + 2 * clampPadding(padding);
+
+function clampOpacity(v) {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.min(1, Math.max(MIN_OPACITY, n)) : DEFAULT_OPACITY;
+}
+
 function letterColor(id) {
   let h = 0;
   for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
@@ -213,7 +233,10 @@ async function removeSite(id, path = '') {
 }
 
 async function getSettings() {
-  return chrome.storage.sync.get({ position: DEFAULT_POSITION, colors: DEFAULT_COLORS });
+  const s = await chrome.storage.sync.get({
+    position: DEFAULT_POSITION, colors: DEFAULT_COLORS, opacity: DEFAULT_OPACITY, padding: DEFAULT_PADDING,
+  });
+  return { ...s, opacity: clampOpacity(s.opacity), padding: clampPadding(s.padding) };
 }
 
 // -> {id: {data, pinned}}
@@ -250,6 +273,6 @@ if (typeof module !== 'undefined') {
   module.exports = {
     DEFAULT_POSITION, BUTTON_SIZE, MARGIN, CORNER_SNAP,
     base58Decode, isContractId, parseAppUrl, parseContractId, appUrl, samePage, siteKey, moveSite, orderSites, pickIcon,
-    snapToBorder, positionToCss, keyMove, contrastRatio, letterColor,
+    snapToBorder, positionToCss, keyMove, contrastRatio, clampOpacity, clampPadding, buttonSize, letterColor,
   };
 }

@@ -126,6 +126,28 @@ test('keyMove', () => {
   assert.equal(s.keyMove({ edge: 'b', at: 0.5 }, 'Enter'), null);
 });
 
+test('inner margin: clampPadding / buttonSize, used by snapping and CSS', () => {
+  assert.equal(s.buttonSize(7), 40);
+  assert.equal(s.buttonSize(12), 50);
+  assert.equal(s.clampPadding(0), 2);
+  assert.equal(s.clampPadding(99), 16);
+  assert.equal(s.clampPadding('9.6'), 10);
+  assert.equal(s.clampPadding(undefined), 7);
+  // A 60px button: positions account for half its size plus the edge margin.
+  assert.deepEqual(s.snapToBorder(70, 10, 1000, 800, 60), { edge: 't', at: (70 - 38) / (1000 - 76) });
+  assert.equal(s.snapToBorder(100, 400, 1000, 800, 60).at, (400 - 38) / (800 - 76));
+  assert.equal(s.positionToCss({ edge: 't', at: 0.5 }, 60).left, 'calc(8px + (100% - 76px) * 0.5)');
+});
+
+test('clampOpacity', () => {
+  assert.equal(s.clampOpacity(0.5), 0.5);
+  assert.equal(s.clampOpacity(0), 0.2);
+  assert.equal(s.clampOpacity(7), 1);
+  assert.equal(s.clampOpacity('0.35'), 0.35);
+  assert.equal(s.clampOpacity(undefined), 1);
+  assert.equal(s.clampOpacity('x'), 1);
+});
+
 test('contrastRatio', () => {
   assert.equal(Math.round(s.contrastRatio('#000000', '#ffffff')), 21);
   assert.equal(s.contrastRatio('#3a7bcb', '#3a7bcb'), 1);

@@ -48,7 +48,10 @@
         console.warn(LOG, `icon fetch failed for ${url}, keeping the current icon:`, e);
         return;
       }
-      if (data !== existing?.data) await setIcon(id, data);
+      // The user may have uploaded an icon while this was fetching.
+      const now = (await getIcons([id]))[id];
+      if (now?.pinned || data === now?.data) return;
+      await setIcon(id, data);
     }
 
     // Serialise refreshes; a request during a run schedules exactly one more.
@@ -95,7 +98,7 @@
   function initShell() {
     const STYLE = `
       .btn {
-        all: unset; box-sizing: border-box; width: ${BUTTON_SIZE}px; height: ${BUTTON_SIZE}px;
+        all: unset; box-sizing: border-box; width: 100%; height: 100%;
         border-radius: 50%; background: var(--fas-bg); cursor: pointer;
         display: grid; grid-template-columns: repeat(3, 6px); gap: 4px; place-content: center;
         touch-action: none; user-select: none; -webkit-user-select: none;
@@ -105,6 +108,9 @@
       .shield.dragging { cursor: grabbing; }
       .shield[hidden] { display: none; }
       .btn span { width: 6px; height: 6px; border-radius: 50%; background: var(--fas-fg); }
+      .btn { opacity: var(--fas-opacity, 1); transition: opacity 150ms; }
+      .btn:hover, .btn:focus-visible, .btn[aria-expanded="true"], .btn.dragging { opacity: 1; }
+      @media (prefers-reduced-motion: reduce) { .btn { transition: none; } }
       .btn:hover { background: color-mix(in srgb, var(--fas-bg) 82%, var(--fas-fg)); }
       .btn:focus-visible { box-shadow: 0 0 0 2px var(--fas-fg), 0 0 0 4px var(--fas-bg); }
       .btn.dragging { cursor: grabbing; }
@@ -147,7 +153,7 @@
     `;
 
     const host = document.createElement('freenet-app-switcher');
-    host.style.cssText = `all: initial; position: fixed; z-index: 2147483647; width: ${BUTTON_SIZE}px; height: ${BUTTON_SIZE}px;`;
+    host.style.cssText = 'all: initial; position: fixed; z-index: 2147483647;';
     // Open shadow root: the only page script here is the node's own shell (the
     // app is sandboxed and can't reach it), and tests need to see inside.
     const root = host.attachShadow({ mode: 'open' });
@@ -187,7 +193,15 @@
     let drag = null;
     let suppressClick = false;
 
-    const applyPosition = (pos) => Object.assign(host.style, positionToCss(pos));
+    let size = BUTTON_SIZE;
+    const applyPosition = (pos) => Object.assign(host.style, positionToCss(pos, size));
+    const applyPadding = (padding) => {
+      size = buttonSize(padding);
+      host.style.width = host.style.height = `${size}px`;
+      applyPosition(drag?.pos ?? position);
+    };
+    applyPadding(DEFAULT_PADDING);
+    const applyOpacity = (o) => host.style.setProperty('--fas-opacity', String(clampOpacity(o)));
     const applyColors = ({ fg, bg }) => {
       host.style.setProperty('--fas-fg', fg);
       host.style.setProperty('--fas-bg', bg);
@@ -374,7 +388,7 @@
         syncShield();
         btn.classList.add('dragging');
       }
-      drag.pos = snapToBorder(e.clientX, e.clientY, innerWidth, innerHeight);
+      drag.pos = snapToBorder(e.clientX, e.clientY, innerWidth, innerHeight, size);
       applyPosition(drag.pos);
     });
     root.addEventListener('pointerup', () => {
@@ -535,6 +549,8 @@
           applyPosition(position);
         }
         if (changes.colors) applyColors(changes.colors.newValue || DEFAULT_COLORS);
+        if (changes.opacity) applyOpacity(changes.opacity.newValue ?? DEFAULT_OPACITY);
+        if (changes.padding) applyPadding(changes.padding.newValue ?? DEFAULT_PADDING);
         if (changes.sites && !tileDrag?.moved && !settling) renderGrid();
       } else if (area === 'local' && Object.keys(changes).some((k) => k.startsWith('icon:'))) {
         renderGrid();
@@ -548,6 +564,8 @@
       lastSaved = JSON.stringify(position);
       applyPosition(position);
       applyColors(s.colors);
+      applyOpacity(s.opacity);
+      applyPadding(s.padding);
     });
     renderGrid();
   }
