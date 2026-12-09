@@ -69,6 +69,7 @@ only the **contract id**.
 |------------------|-------------|---------------------------|--------------------------------------------|
 | `storage.sync`   | `sites`     | `[{id, name}]`, in order  | The list syncs across devices              |
 | `storage.sync`   | `position`  | `{edge, at}`, see "Button position" | Default `{edge: "b", at: 1}` (bottom-right corner) |
+| `storage.sync`   | `colors`    | `{fg, bg}` as `#rrggbb`   | Button colours; default `{fg: "#ffffff", bg: "#3a7bcb"}` (Freenet blue) |
 | `storage.local`  | `icon:<id>` | `{data, pinned}`          | Icons are large and per-device; never synced |
 | `storage.local`  | `gateway`   | last seen gateway origin  | Lets the settings page open apps           |
 
@@ -123,6 +124,15 @@ current icon or the fallback. They never block the panel.
   style, so page CSS can't leak in or out.
 - The button is a 3×3 grid of dots, `position: fixed` on the viewport border at
   the stored position (see "Button position"), with a high `z-index`.
+- **Colours:** the dots use `colors.fg` and the button background uses
+  `colors.bg`. They are applied as CSS custom properties (`--fas-fg`,
+  `--fas-bg`) on the shadow host, so a change only updates two properties.
+  - Hover and focus states are derived from the same two colours with
+    `color-mix()`, so they need no extra settings.
+  - The focus ring is drawn in both colours (an inner `fg` ring and an outer
+    `bg` ring), so it stays visible on any page.
+  - Only the button is themed. The panel uses the system colour scheme
+    (`prefers-color-scheme`).
 - The panel is a grid of tiles (icon + name, ellipsised). It opens from the
   button toward the centre of the screen, and is clamped inside the viewport.
 - The last tiles are:
@@ -143,8 +153,8 @@ current icon or the fallback. They never block the panel.
 - **Keyboard:** the button is a real `<button>` with an `aria-label`. Tiles are
   links and can be reached with Tab. Focus returns to the button when the panel
   closes.
-- **Live updates:** `storage.onChanged` re-renders the panel and moves the
-  button when its position changes, in every open tab.
+- **Live updates:** `storage.onChanged` re-renders the panel, and moves or
+  recolours the button when its position or colours change, in every open tab.
 
 ### Button position (dragging)
 
@@ -194,6 +204,16 @@ an edge, and locks into a corner when dropped near one.
 - **Reset button position:** the position itself is set by dragging the button
   on an app page.
 - **Duplicate ids** are rejected with an inline message.
+- **Button colours:**
+  - Two `<input type="color">` fields (foreground and background) with a live
+    preview of the button next to them.
+  - Each change is saved to `storage.sync` on `change`, not `input`, which
+    keeps writes within sync's rate limits while the picker is being dragged.
+    The preview updates on `input`.
+  - "Reset colours" restores the defaults.
+  - If the two colours have a WCAG contrast ratio below 3:1, an inline warning
+    appears. The colours are still saved, because the choice is the user's.
+    The ratio comes from `contrastRatio(fg, bg)` in `sites.js`.
 
 ## Modules
 
@@ -201,10 +221,10 @@ an edge, and locks into a corner when dropped near one.
 manifest.json
 background.js     openOptionsPage on message; prune orphaned icons on start and on sites change
 sites.js          parseContractId, getSites/saveSites, getIcon/setIcon/pruneIcons, findIconUrl(doc, base),
-                  snapToBorder, positionToCss
+                  snapToBorder, positionToCss, contrastRatio
 content.js        role switch; shell: button (incl. drag), panel, add/remove; app frame: icon refresh
 options.html/.js  settings page
-sites.test.mjs    node --test: parseContractId, findIconUrl, snapToBorder (corner lock, edge projection, clamping)
+sites.test.mjs    node --test: parseContractId, findIconUrl, snapToBorder (corner lock, edge projection, clamping), contrastRatio
 ```
 
 `sites.js` is shared by the content script and the settings page. It is listed
