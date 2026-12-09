@@ -32,6 +32,21 @@ test('parseContractId', () => {
   assert.equal(s.parseContractId('not a url'), null);
 });
 
+test('parseAppUrl: root vs sub-page', () => {
+  const base = `http://127.0.0.1:7509/v1/contract/web/${SITE}`;
+  assert.deepEqual(s.parseAppUrl(SITE), { id: SITE, path: '' });
+  assert.deepEqual(s.parseAppUrl(base), { id: SITE, path: '' });
+  assert.deepEqual(s.parseAppUrl(`${base}/`), { id: SITE, path: '' });
+  assert.deepEqual(s.parseAppUrl(`${base}/?__sandbox=1&authToken=x`), { id: SITE, path: '' });
+  assert.deepEqual(s.parseAppUrl(`${base}/about/faq/`), { id: SITE, path: 'about/faq/' });
+  assert.deepEqual(s.parseAppUrl(`${base}/apps/?x=1&__sandbox=1#mail`), { id: SITE, path: 'apps/?x=1#mail' });
+  assert.deepEqual(s.parseAppUrl(`${base}/#room`), { id: SITE, path: '#room' });
+  assert.equal(s.parseAppUrl('nope'), null);
+  assert.equal(s.appUrl('http://h', SITE, 'about/faq/'), `http://h/v1/contract/web/${SITE}/about/faq/`);
+  assert.ok(s.samePage({ id: SITE }, { id: SITE, path: '' }));
+  assert.ok(!s.samePage({ id: SITE, path: 'a/' }, { id: SITE, path: '' }));
+});
+
 test('pickIcon', () => {
   const root = `http://h/v1/contract/web/${SITE}/`;
   assert.equal(s.pickIcon([], root), `${root}favicon.ico`);

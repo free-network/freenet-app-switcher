@@ -3,12 +3,14 @@
   "private": true,
   "scripts": {
     "test": "node --test sites.test.mjs",
+    "build": "node build.mjs",
     "test:e2e": "playwright test",
-    "lint": "web-ext lint --ignore-files 'node_modules/**' 'tests/**' 'test-results/**' 'playwright-report/**' '*.mjs' 'flake.*' 'package*.json' '*.md'",
-    "build": "web-ext build --overwrite-dest --ignore-files 'node_modules/**' 'tests/**' 'test-results/**' 'playwright-report/**' '*.mjs' 'flake.*' 'package*.json' '*.md'"
+    "lint": "node build.mjs && web-ext lint -s dist/firefox",
+    "package": "node build.mjs && web-ext build -s dist/firefox -a dist --overwrite-dest && cd dist/chrome && zip -qr ../freenet-app-switcher-chrome.zip ."
   },
   "devDependencies": {
     "@playwright/test": "1.64.1",
-    "playwright-webextext": "0.0.5"
+    "playwright-webextext": "0.0.5",
+    "tslib": "^2.9.1"
   }
 }

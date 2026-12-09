@@ -138,9 +138,9 @@ current icon or the fallback. They never block the panel.
 - The last tiles are:
   - **"+ Add this app"** or **"− Remove this app"**, depending on whether the
     current contract is saved. Adding uses the shell's `document.title` as the
-    name, since the node mirrors the app's title there. If that title is still
-    the default `Freenet`, the name falls back to the first 8 characters of the
-    contract id. It can be renamed in settings.
+    name, since the node mirrors the app's title there (it reads `Freenet`
+    for a moment before the app loads). An empty title falls back to the first
+    8 characters of the contract id. It can be renamed in settings.
   - **⚙ Settings**: sends a message to the background script, which calls
     `runtime.openOptionsPage()` (content scripts can't call it themselves).
 - **Closing:** Esc, a click outside, or choosing a tile.

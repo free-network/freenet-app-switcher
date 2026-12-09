@@ -9,7 +9,6 @@ const MARGIN = 8;
 const CORNER_SNAP = 64;
 const KEY_STEP = 0.05;
 const MAX_ICON_BYTES = 512 * 1024;
-const DEFAULT_TITLE = 'Freenet';
 
 // ---- contract ids ----
 
@@ -42,12 +41,16 @@ function isContractId(s) {
   return typeof s === 'string' && s.length > 0 && base58Decode(s)?.length === 32;
 }
 
-const WEB_PATH = /^\/v[12]\/contract\/web\/([^/?#]+)/;
+const WEB_PATH = /^\/v[12]\/contract\/web\/([^/?#]+)\/?/;
+// Shell/sandbox plumbing, never part of a page's identity.
+const INTERNAL_PARAMS = ['__sandbox', 'authToken'];
 
-// Bare id, or any URL whose path is /v1|v2/contract/web/<id>/...
-function parseContractId(input) {
+// Bare id, or any URL whose path is /v1|v2/contract/web/<id>/<path>.
+// -> {id, path} where path is everything after "<id>/" (sub-path, query and
+// hash; "" for the app root), or null.
+function parseAppUrl(input) {
   const s = String(input ?? '').trim();
-  if (isContractId(s)) return s;
+  if (isContractId(s)) return { id: s, path: '' };
   let url;
   try {
     url = new URL(s);
@@ -55,12 +58,20 @@ function parseContractId(input) {
     return null;
   }
   const m = url.pathname.match(WEB_PATH);
-  return m && isContractId(m[1]) ? m[1] : null;
+  if (!m || !isContractId(m[1])) return null;
+  for (const k of INTERNAL_PARAMS) url.searchParams.delete(k);
+  return { id: m[1], path: url.pathname.slice(m[0].length) + url.search + url.hash };
 }
 
-function appUrl(origin, id) {
-  return `${origin}/v1/contract/web/${id}/`;
+function parseContractId(input) {
+  return parseAppUrl(input)?.id ?? null;
 }
+
+function appUrl(origin, id, path = '') {
+  return `${origin}/v1/contract/web/${id}/${path}`;
+}
+
+const samePage = (a, b) => a.id === b.id && (a.path || '') === (b.path || '');
 
 // ---- icons ----
 
@@ -167,15 +178,16 @@ async function saveSites(sites) {
   await chrome.storage.sync.set({ sites });
 }
 
-async function addSite(id, name) {
+// Entries: {id, path, name}; path "" is the whole app, anything else a page.
+async function addSite(id, name, path = '') {
   const sites = await getSites();
-  if (sites.some((s) => s.id === id)) throw new Error('This app is already in the list.');
-  sites.push({ id, name });
+  if (sites.some((s) => samePage(s, { id, path }))) throw new Error('This is already in the list.');
+  sites.push({ id, path, name });
   await saveSites(sites);
 }
 
-async function removeSite(id) {
-  await saveSites((await getSites()).filter((s) => s.id !== id));
+async function removeSite(id, path = '') {
+  await saveSites((await getSites()).filter((s) => !samePage(s, { id, path })));
 }
 
 async function getSettings() {
@@ -215,7 +227,7 @@ function blobToDataUrl(blob) {
 if (typeof module !== 'undefined') {
   module.exports = {
     DEFAULT_POSITION, BUTTON_SIZE, MARGIN, CORNER_SNAP,
-    base58Decode, isContractId, parseContractId, appUrl, pickIcon,
+    base58Decode, isContractId, parseAppUrl, parseContractId, appUrl, samePage, pickIcon,
     snapToBorder, positionToCss, keyMove, contrastRatio, letterColor,
   };
 }

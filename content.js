@@ -99,8 +99,10 @@
         border-radius: 50%; background: var(--fas-bg); cursor: pointer;
         display: grid; grid-template-columns: repeat(3, 6px); gap: 4px; place-content: center;
         touch-action: none; user-select: none; -webkit-user-select: none;
-        box-shadow: 0 2px 6px rgb(0 0 0 / 0.35);
+        box-shadow: 0 2px 6px rgb(0 0 0 / 0.35); position: relative; z-index: 1;
       }
+      .shield { position: fixed; inset: 0; z-index: 0; cursor: grabbing; }
+      .shield[hidden] { display: none; }
       .btn span { width: 6px; height: 6px; border-radius: 50%; background: var(--fas-fg); }
       .btn:hover { background: color-mix(in srgb, var(--fas-bg) 82%, var(--fas-fg)); }
       .btn:focus-visible { box-shadow: 0 0 0 2px var(--fas-fg), 0 0 0 4px var(--fas-bg); }
@@ -127,6 +129,14 @@
       .icon.action { background: color-mix(in srgb, CanvasText 12%, transparent); color: CanvasText; }
       .name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .sep { grid-column: 1 / -1; height: 1px; margin: 4px 0; background: color-mix(in srgb, CanvasText 15%, transparent); }
+      .choice { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; padding: 4px; }
+      .choice p { flex-basis: 100%; margin: 0 0 2px; }
+      .choice button {
+        all: unset; padding: 6px 10px; border-radius: 6px; cursor: pointer;
+        background: color-mix(in srgb, CanvasText 10%, transparent);
+      }
+      .choice button:hover, .choice button:focus-visible { background: color-mix(in srgb, CanvasText 20%, transparent); }
+      .choice button:focus-visible { outline: 2px solid Highlight; }
       .empty { grid-column: 1 / -1; padding: 8px; opacity: 0.7; text-align: center; }
     `;
 
@@ -135,14 +145,15 @@
     // Open shadow root: the only page script here is the node's own shell (the
     // app is sandboxed and can't reach it), and tests need to see inside.
     const root = host.attachShadow({ mode: 'open' });
-    root.innerHTML = `<style>${CSS}</style>
-      <button class="btn" type="button" aria-label="Freenet apps" aria-haspopup="dialog" aria-expanded="false">
-        ${'<span></span>'.repeat(9)}
-      </button>
-      <div class="panel" role="dialog" aria-label="Freenet apps" hidden><div class="grid"></div></div>`;
-    const btn = root.querySelector('.btn');
-    const panel = root.querySelector('.panel');
-    const grid = root.querySelector('.grid');
+    const style = document.createElement('style');
+    style.textContent = CSS;
+    const shield = el('div', { class: 'shield', hidden: '' });
+    const btn = el('button', {
+      class: 'btn', type: 'button', 'aria-label': 'Freenet apps', 'aria-haspopup': 'dialog', 'aria-expanded': 'false',
+    }, ...Array.from({ length: 9 }, () => el('span')));
+    const grid = el('div', { class: 'grid' });
+    const panel = el('div', { class: 'panel', role: 'dialog', 'aria-label': 'Freenet apps', hidden: '' }, grid);
+    root.append(style, shield, btn, panel);
     document.documentElement.append(host);
 
     let position = DEFAULT_POSITION;
@@ -176,27 +187,74 @@
       return b;
     }
 
+    // The app's own root <title>, for saving the whole app from a sub-page
+    // (document.title is the sub-page's). Same request the shell's iframe makes.
+    async function fetchAppTitle(id) {
+      const res = await fetch(`${appUrl(location.origin, id)}?__sandbox=1`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return new DOMParser().parseFromString(await res.text(), 'text/html').title.trim();
+    }
+
+    async function save(id, path) {
+      let name = document.title.trim();
+      if (!path) {
+        try {
+          name = (await fetchAppTitle(id)) || name;
+        } catch (e) {
+          console.warn(LOG, 'could not read the app root title, using the page title:', e);
+        }
+      }
+      await addSite(id, name || id.slice(0, 8), path);
+    }
+
+    let choosing = false; // showing "whole app or this page?"
+
     async function renderGrid() {
       const sites = await getSites();
       const icons = await getIcons(sites.map((s) => s.id));
-      const id = currentId();
+      const here = parseAppUrl(location.href);
       const tiles = sites.map((s) => {
-        const a = el('a', { class: 'tile', href: appUrl(location.origin, s.id), title: s.name },
+        const a = el('a', { class: 'tile', href: appUrl(location.origin, s.id, s.path), title: s.name },
           iconEl(s, icons[s.id]), el('span', { class: 'name' }, s.name));
-        if (s.id === id) a.setAttribute('aria-current', 'page');
+        if (samePage(s, here)) a.setAttribute('aria-current', 'page');
         return a;
       });
       if (!tiles.length) tiles.push(el('div', { class: 'empty' }, 'No apps yet.'));
-      const saved = sites.some((s) => s.id === id);
+
+      const fail = (e) => console.error(LOG, e);
+      const onPage = here.path !== '';
+      const appSaved = sites.some((s) => samePage(s, { id: here.id, path: '' }));
+      let actions;
+      if (sites.some((s) => samePage(s, here))) {
+        actions = [actionTile('−', onPage ? 'Remove this page' : 'Remove this app', () => removeSite(here.id, here.path).catch(fail))];
+      } else if (!onPage) {
+        actions = [actionTile('+', 'Add this app', () => save(here.id, '').catch(fail))];
+      } else if (appSaved) {
+        actions = [actionTile('+', 'Add this page', () => save(here.id, here.path).catch(fail))];
+      } else if (!choosing) {
+        actions = [actionTile('+', 'Add this app', () => {
+          choosing = true;
+          renderGrid().then(() => grid.querySelector('[data-choice]')?.focus());
+        })];
+      } else {
+        const choice = (label, value, fn) => {
+          const b = el('button', { type: 'button', 'data-choice': value }, label);
+          b.addEventListener('click', () => {
+            choosing = false;
+            fn ? fn().catch(fail) : renderGrid();
+          });
+          return b;
+        };
+        actions = [el('div', { class: 'choice', role: 'group', 'aria-label': 'Save the whole app or just this page?' },
+          el('p', {}, 'You are on a page inside this app. Save:'),
+          choice('The whole app', 'app', () => save(here.id, '')),
+          choice('Just this page', 'page', () => save(here.id, here.path)),
+          choice('Cancel', 'cancel'))];
+      }
       grid.replaceChildren(
         ...tiles,
         el('div', { class: 'sep' }),
-        saved
-          ? actionTile('−', 'Remove this app', () => removeSite(id).catch((e) => console.error(LOG, e)))
-          : actionTile('+', 'Add this app', () => {
-              const name = document.title && document.title !== DEFAULT_TITLE ? document.title : id.slice(0, 8);
-              addSite(id, name).catch((e) => console.error(LOG, e));
-            }),
+        ...actions,
         actionTile('⚙', 'Settings', () => {
           close(false);
           chrome.runtime.sendMessage({ type: 'openOptions' });
@@ -231,6 +289,10 @@
       if (!isOpen()) return;
       panel.hidden = true;
       btn.setAttribute('aria-expanded', 'false');
+      if (choosing) {
+        choosing = false;
+        renderGrid();
+      }
       if (returnFocus) btn.focus();
     }
 
@@ -243,12 +305,21 @@
     });
 
     // ---- drag ----
+    // While pressed, a transparent shield covers the viewport: once the pointer
+    // is over the app iframe (an out-of-process frame in Chrome) the shell would
+    // otherwise get no pointer events at all, pointer capture or not.
+    const endDrag = () => {
+      drag = null;
+      shield.hidden = true;
+      btn.classList.remove('dragging');
+    };
     btn.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
       drag = { x: e.clientX, y: e.clientY, moved: false, pos: position };
+      shield.hidden = false;
       btn.setPointerCapture(e.pointerId);
     });
-    btn.addEventListener('pointermove', (e) => {
+    root.addEventListener('pointermove', (e) => {
       if (!drag) return;
       if (!drag.moved) {
         if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 5) return;
@@ -259,19 +330,21 @@
       drag.pos = snapToBorder(e.clientX, e.clientY, innerWidth, innerHeight);
       applyPosition(drag.pos);
     });
-    btn.addEventListener('pointerup', () => {
+    root.addEventListener('pointerup', () => {
       if (!drag) return;
       const d = drag;
-      drag = null;
-      btn.classList.remove('dragging');
+      endDrag();
       if (!d.moved) return;
+      // Swallow the click that follows a drag released over the button; reset
+      // afterwards in case it was released elsewhere and no click comes.
       suppressClick = true;
+      setTimeout(() => (suppressClick = false));
       position = d.pos;
       chrome.storage.sync.set({ position });
     });
-    btn.addEventListener('pointercancel', () => {
-      drag = null;
-      btn.classList.remove('dragging');
+    root.addEventListener('pointercancel', () => {
+      if (!drag) return;
+      endDrag();
       applyPosition(position);
     });
 
