@@ -46,3 +46,7 @@ npm run lint         # web-ext lint of the Firefox build
 The e2e suite starts its own throwaway node on free ports (it never touches a
 node you're running) and needs network access to fetch real apps from
 mainnet. Set `KEEP_NODE_DIR=1` to keep that node's data and log.
+
+## License
+
+[MIT](LICENSE)

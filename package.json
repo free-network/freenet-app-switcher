@@ -1,6 +1,7 @@
 {
   "name": "freenet-app-switcher",
   "private": true,
+  "license": "MIT",
   "scripts": {
     "test": "node --test sites.test.mjs",
     "build": "node build.mjs",
