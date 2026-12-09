@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Freenet App Switcher – Settings</title>
+<style>
+  :root { color-scheme: light dark; font: 14px/1.4 system-ui, sans-serif; }
+  body { max-width: 720px; margin: 2rem auto; padding: 0 1rem; }
+  h1 { font-size: 1.4rem; }
+  h2 { font-size: 1.1rem; margin-top: 2rem; }
+  ul { list-style: none; padding: 0; }
+  li { display: flex; align-items: center; gap: 0.5rem; padding: 0.4rem 0; border-bottom: 1px solid color-mix(in srgb, CanvasText 12%, transparent); }
+  .icon { width: 32px; height: 32px; border-radius: 6px; object-fit: contain; flex: none;
+          display: grid; place-items: center; color: #fff; font-weight: 600; }
+  li input[type=text] { flex: 1; min-width: 0; }
+  .id { font-family: ui-monospace, monospace; font-size: 0.8em; opacity: 0.7; }
+  .meta { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  form { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+  form input { flex: 1 1 14rem; }
+  .error, .warn { color: #c62828; }
+  @media (prefers-color-scheme: dark) { .error, .warn { color: #ef9a9a; } }
+  .colors { display: flex; gap: 1.5rem; align-items: center; flex-wrap: wrap; }
+  .preview { width: 40px; height: 40px; border-radius: 50%; display: grid; grid-template-columns: repeat(3, 6px);
+             gap: 4px; place-content: center; box-shadow: 0 2px 6px rgb(0 0 0 / 0.35); }
+  .preview span { width: 6px; height: 6px; border-radius: 50%; background: var(--fg); }
+  .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+</style>
+</head>
+<body>
+<h1>Freenet App Switcher</h1>
+
+<h2>Apps</h2>
+<ul id="sites"></ul>
+<p id="empty" hidden>No apps yet. Add one below, or use “Add this app” in the switcher on an app page.</p>
+
+<h3>Add an app</h3>
+<form id="add">
+  <label class="visually-hidden" for="add-id">App URL or contract id</label>
+  <input id="add-id" placeholder="App URL or contract id" required>
+  <label class="visually-hidden" for="add-name">Name</label>
+  <input id="add-name" placeholder="Name" required>
+  <button type="submit">Add</button>
+</form>
+<p id="add-error" class="error" role="alert"></p>
+
+<h2>Button</h2>
+<div class="colors">
+  <label>Foreground <input type="color" id="fg"></label>
+  <label>Background <input type="color" id="bg"></label>
+  <div class="preview" id="preview" aria-hidden="true"></div>
+  <button type="button" id="reset-colors">Reset colours</button>
+</div>
+<p id="contrast" class="warn" role="status"></p>
+<p>Drag the button on any app page to move it along the screen edge; drop it near a corner to lock it there.
+  With the button focused, Shift + arrow keys move it too.</p>
+<button type="button" id="reset-position">Reset button position</button>
+
+<script src="sites.js"></script>
+<script src="options.js"></script>
+</body>
+</html>

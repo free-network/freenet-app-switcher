@@ -309,6 +309,8 @@
       }
     });
 
+    // Lets the settings page link to apps on the gateway last used here.
+    chrome.storage.local.set({ gateway: location.origin });
     getSettings().then((s) => {
       position = s.position;
       applyPosition(position);
