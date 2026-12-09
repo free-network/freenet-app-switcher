@@ -1,0 +1,30 @@
+{
+  "manifest_version": 3,
+  "name": "Freenet App Switcher",
+  "version": "0.1.0",
+  "description": "A 3×3 app switcher button on Freenet web app pages.",
+  "permissions": ["storage"],
+  "background": {
+    "service_worker": "background.js",
+    "scripts": ["sites.js", "background.js"]
+  },
+  "content_scripts": [
+    {
+      "matches": ["*://*/v1/contract/web/*", "*://*/v2/contract/web/*"],
+      "js": ["sites.js", "content.js"],
+      "all_frames": true,
+      "run_at": "document_idle"
+    }
+  ],
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "app-switcher@freenet-app-switcher",
+      "strict_min_version": "121.0",
+      "data_collection_permissions": { "required": ["none"] }
+    }
+  }
+}
