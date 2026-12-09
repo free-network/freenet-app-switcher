@@ -28,8 +28,10 @@ temp dir and never uses one on 7509. `KEEP_NODE_DIR=1` keeps its data and log.
 - `content.js`: one script, two roles. The top frame is the node's *shell*
   page (button, panel); the sandboxed `?__sandbox=1` iframe is the app (icon
   refresh only).
-- `options.html`/`options.js`: settings page. `background.js`: opens settings,
-  prunes icons.
+- `options.html`/`options.js`: settings page. `popup.html`/`popup.js`:
+  toolbar popup. `background.js`: opens settings, prunes icons.
+- `icons/icon.svg` is the icon source; regenerate the PNGs with
+  `node make-icons.mjs` after changing it.
 - `manifest.json` is the Chrome manifest. `build.mjs` derives the Firefox one
   (`background.scripts`). Add new extension files to `FILES` in `build.mjs`.
 - `tests/`: Playwright. `freenet-node.mjs` is the global setup,

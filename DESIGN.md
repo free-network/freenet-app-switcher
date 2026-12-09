@@ -56,6 +56,8 @@ only the **contract id**.
 ## Permissions
 
 - `storage`
+- `activeTab`: lets the toolbar popup read the current tab's URL while it is
+  open (no install warning), to open apps in that tab when it's a Freenet page.
 - Content script matches: `*://*/v1/contract/web/*` and `*://*/v2/contract/web/*`,
   with `all_frames: true`. Leaving out the port matches every port, so every
   local and hosted gateway works with no setup.
@@ -268,6 +270,28 @@ an edge, and locks into a corner when dropped near one.
 - **Reset:** the settings page has "Reset button position", which sets it back
   to the default.
 
+### Toolbar popup (`popup.html`, `popup.js`)
+
+Clicking the extension's toolbar icon opens the saved apps as a 3-column grid,
+in the panel's look. Three rows (3×3) are visible; more apps scroll
+vertically. Below it, "⚙ Settings".
+
+- **Where a tile opens:** if the active tab is a Freenet app page, in that tab
+  on its gateway; otherwise in a new tab on the last used gateway (`gateway` in
+  `storage.local`), or `http://127.0.0.1:7509` (the node's default) before any
+  app page has been visited. Ctrl/⌘/Shift-click or middle-click always opens a
+  new tab. The popup closes after opening.
+- The tile for the active tab's app or page is marked `aria-current`.
+- Live: re-renders on `sites` and icon changes.
+- Not here (yet): reordering and adding the current app; the in-page panel and
+  settings do those.
+
+### Icon
+
+`icons/icon.svg` (the 3×3 button in the default colours) is the source;
+`node make-icons.mjs` renders the 16/32/48/128px PNGs the manifest uses
+(Chrome doesn't accept SVG icons). Commit the PNGs.
+
 ### Settings page (`options.html`, `options.js`)
 
 - **Look:** Material 3 style in plain CSS (no component library): an app bar
@@ -308,6 +332,8 @@ sites.js          parseAppUrl/parseContractId, appUrl, samePage/siteKey, moveSit
 content.js        role switch; shell: button (drag, keys), panel, add/remove, sub-page choice,
                   tile rearranging; app frame: icon refresh
 options.html/.js  settings page
+popup.html/.js    toolbar popup
+icons/            icon.svg + rendered PNGs (make-icons.mjs)
 build.mjs         dist/chrome and dist/firefox
 sites.test.mjs    node --test: the pure helpers in sites.js
 tests/            Playwright e2e suite (see "Testing")
@@ -345,7 +371,9 @@ before `content.js` in the manifest's `js` array and loaded with `<script>` in
   over the Remote Debugging Protocol. Playwright's Firefox can't open or see
   extension pages, so the add-on's `moz-extension://` URL and the tab opened by
   "Settings" are read over RDP, and the settings page content tests run in
-  Chromium only (skipped in Firefox with that reason).
+  Chromium only (skipped in Firefox with that reason). The same goes for the
+  toolbar popup, which the tests open as a page (so its "open in the current
+  tab" path isn't covered: the popup page is itself the active tab).
 - **WebKit:** not run; Playwright can't load extensions into it.
 - Verified: content scripts run inside the sandboxed (opaque-origin) app frame
   in both browsers, `chrome.storage` works there, and its icon `fetch` passes

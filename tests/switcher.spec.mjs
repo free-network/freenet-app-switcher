@@ -461,3 +461,42 @@ test('sub-page: choose whole app or just the page; the app keeps its root title'
   await ui(page).button.click();
   await expect(ui(page).tile(siteTitle).first()).toHaveAttribute('aria-current', 'page');
 });
+
+test('toolbar popup: scrollable 3×3 grid; tiles open apps on the last gateway', async ({ page, extContext, extBase, browserName }) => {
+  test.skip(browserName === 'firefox', SETTINGS_SKIP);
+  // Make sure the gateway is recorded, then open the popup as a page.
+  await openApp(page, APPS.site);
+  const popup = await extContext.newPage();
+  await popup.goto(`${extBase}/popup.html`);
+  const tiles = popup.locator('#grid a.tile');
+  const before = await tiles.count();
+  expect(before).toBeGreaterThan(0);
+
+  // More than nine apps: three rows show, the rest scroll.
+  const extra = Array.from({ length: 10 }, (_, i) => ({ id: APPS.site, path: `about/p${i}/`, name: `Page ${i}` }));
+  await popup.evaluate((extra) => chrome.storage.sync.get('sites').then(({ sites }) =>
+    chrome.storage.sync.set({ sites: [...sites, ...extra] })), extra);
+  await expect(tiles).toHaveCount(before + 10);
+  const { client, scroll, row } = await popup.locator('#grid').evaluate((g) => ({
+    client: g.clientHeight, scroll: g.scrollHeight, row: g.querySelector('a.tile').offsetHeight,
+  }));
+  expect(scroll).toBeGreaterThan(client);
+  expect(Math.round(client / row)).toBe(3);
+  await expect(popup.locator('#grid a.tile').nth(0)).toBeInViewport();
+  await popup.locator('#grid a.tile').last().scrollIntoViewIfNeeded();
+  await expect(popup.locator('#grid a.tile').last()).toBeInViewport();
+
+  // A tile opens its app; the popup tab isn't an app page, so a new tab.
+  const tile = popup.locator('#grid a.tile', { hasText: 'Page 3' });
+  await expect(tile).toHaveAttribute('href', `${appUrl(APPS.site)}about/p3/`);
+  const [opened] = await Promise.all([extContext.waitForEvent('page'), tile.click()]);
+  await expect(opened).toHaveURL(`${appUrl(APPS.site)}about/p3/`);
+  await opened.close();
+
+  // Clean up the extra entries.
+  const cleanup = await extContext.newPage();
+  await cleanup.goto(`${extBase}/popup.html`);
+  await cleanup.evaluate(() => chrome.storage.sync.get('sites').then(({ sites }) =>
+    chrome.storage.sync.set({ sites: sites.filter((s) => !/^about\/p\d\/$/.test(s.path)) })));
+  await cleanup.close();
+});
