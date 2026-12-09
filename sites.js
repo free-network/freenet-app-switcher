@@ -7,9 +7,9 @@ const DEFAULT_COLORS = { fg: '#ffffff', bg: '#3a7bcb' };
 const DEFAULT_OPACITY = 1;
 const MIN_OPACITY = 0.2; // below this the button is too easy to lose
 // The button is the 3×3 dot grid (3×6px dots, 2×4px gaps) plus its inner
-// margin (padding) on each side; the default gives a 40px button.
+// margin (padding) on each side; the default gives a 50px button.
 const DOTS_SIZE = 26;
-const DEFAULT_PADDING = 7;
+const DEFAULT_PADDING = 12;
 const MIN_PADDING = 2;
 const MAX_PADDING = 16;
 const BUTTON_SIZE = DOTS_SIZE + 2 * DEFAULT_PADDING;

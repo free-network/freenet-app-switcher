@@ -79,23 +79,23 @@ test('snapToBorder: corners lock', () => {
 
 test('snapToBorder: nearest edge projection', () => {
   const w = 1000, h = 800;
-  const usable = (len) => len - s.BUTTON_SIZE - 2 * s.MARGIN;
-  const t = s.snapToBorder(500, 100, w, h);
+  const usable = (len) => len - 40 - 2 * s.MARGIN; // 40px button (explicit size)
+  const t = s.snapToBorder(500, 100, w, h, 40);
   assert.equal(t.edge, 't');
   assert.ok(Math.abs(t.at - (500 - 28) / usable(w)) < 1e-9);
-  assert.equal(s.snapToBorder(500, 700, w, h).edge, 'b');
-  assert.equal(s.snapToBorder(100, 400, w, h).edge, 'l');
-  const r = s.snapToBorder(900, 400, w, h);
+  assert.equal(s.snapToBorder(500, 700, w, h, 40).edge, 'b');
+  assert.equal(s.snapToBorder(100, 400, w, h, 40).edge, 'l');
+  const r = s.snapToBorder(900, 400, w, h, 40);
   assert.equal(r.edge, 'r');
   assert.ok(Math.abs(r.at - (400 - 28) / usable(h)) < 1e-9);
 });
 
 test('snapToBorder: clamped to keep the button on screen', () => {
   // y=70 is outside the corner zone but less than half a button from the top
-  const p = s.snapToBorder(2, 70, 1000, 800);
+  const p = s.snapToBorder(2, 70, 1000, 800, 40);
   assert.equal(p.edge, 'l');
   assert.equal(p.at, (70 - 28) / (800 - 56));
-  assert.equal(s.snapToBorder(70, 2, 1000, 800).at, (70 - 28) / (1000 - 56));
+  assert.equal(s.snapToBorder(70, 2, 1000, 800, 40).at, (70 - 28) / (1000 - 56));
   for (let i = 0; i < 1000; i++) {
     const w = 100 + Math.random() * 2000, h = 100 + Math.random() * 2000;
     const { at } = s.snapToBorder(Math.random() * w, Math.random() * h, w, h);
@@ -105,9 +105,9 @@ test('snapToBorder: clamped to keep the button on screen', () => {
 
 test('positionToCss', () => {
   assert.deepEqual(s.positionToCss({ edge: 'b', at: 1 }), {
-    top: 'auto', right: 'auto', bottom: '8px', left: 'calc(8px + (100% - 56px) * 1)',
+    top: 'auto', right: 'auto', bottom: '8px', left: 'calc(8px + (100% - 66px) * 1)',
   });
-  assert.deepEqual(s.positionToCss({ edge: 'l', at: 0.25 }), {
+  assert.deepEqual(s.positionToCss({ edge: 'l', at: 0.25 }, 40), {
     top: 'calc(8px + (100% - 56px) * 0.25)', right: 'auto', bottom: 'auto', left: '8px',
   });
 });
@@ -132,7 +132,7 @@ test('inner margin: clampPadding / buttonSize, used by snapping and CSS', () => 
   assert.equal(s.clampPadding(0), 2);
   assert.equal(s.clampPadding(99), 16);
   assert.equal(s.clampPadding('9.6'), 10);
-  assert.equal(s.clampPadding(undefined), 7);
+  assert.equal(s.clampPadding(undefined), 12);
   // A 60px button: positions account for half its size plus the edge margin.
   assert.deepEqual(s.snapToBorder(70, 10, 1000, 800, 60), { edge: 't', at: (70 - 38) / (1000 - 76) });
   assert.equal(s.snapToBorder(100, 400, 1000, 800, 60).at, (400 - 38) / (800 - 76));

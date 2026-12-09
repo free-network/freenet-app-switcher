@@ -78,7 +78,7 @@ only the **contract id**.
 | `storage.sync`   | `sites`     | `[{id, path, name}]`, in order | The list syncs across devices. `path` is `""` for a whole app, or a page inside it (see "Sub-pages") |
 | `storage.sync`   | `position`  | `{edge, at}`, see "Button position" | Default `{edge: "b", at: 1}` (bottom-right corner) |
 | `storage.sync`   | `opacity`   | number, 0.2–1             | Idle button opacity; default 1 |
-| `storage.sync`   | `padding`   | px, 2–16                  | Inner margin around the dots; default 7 (a 40px button) |
+| `storage.sync`   | `padding`   | px, 2–16                  | Inner margin around the dots; default 12 (a 50px button) |
 | `storage.sync`   | `colors`    | `{fg, bg}` as `#rrggbb`   | Button colours; default `{fg: "#ffffff", bg: "#3a7bcb"}` (Freenet blue) |
 | `storage.local`  | `icon:<id>` | `{data, pinned}`          | Icons are large and per-device; never synced |
 | `storage.local`  | `gateway`   | last seen gateway origin  | Lets the settings page open apps           |

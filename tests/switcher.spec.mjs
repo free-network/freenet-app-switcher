@@ -6,7 +6,7 @@ import { APPS } from './apps.mjs';
 test.describe.configure({ mode: 'serial' });
 
 const MARGIN = 8;
-const SIZE = 40;
+const SIZE = 50; // default inner margin 12px
 
 // Waits for the app's own <title> to reach the shell, then returns it.
 async function appTitle(page) {
@@ -312,12 +312,12 @@ test('settings: rename, reorder, colours, reset position', async ({ page, extCon
   }, v);
   const vp0 = page.viewportSize();
   await opts.getByRole('button', { name: 'Reset button position' }).click(); // into the corner
-  await setRange('#padding', '12');
-  await expect(opts.locator('#padding-value')).toHaveText('12 px');
+  await setRange('#padding', '16');
+  await expect(opts.locator('#padding-value')).toHaveText('16 px');
   await expect.poll(async () => {
     const b = await box(page);
     return [Math.round(b.width), Math.round(b.height)];
-  }).toEqual([50, 50]);
+  }).toEqual([58, 58]);
   const big = await box(page);
   near(big.x + big.width, vp0.width - MARGIN);
   near(big.y + big.height, vp0.height - MARGIN);
