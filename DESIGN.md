@@ -90,9 +90,10 @@ node is down or its port changes.
    otherwise `favicon.ico` at the app root. It fetches the icon and writes
    `icon:<id>` only if the data URL differs from the stored one. This keeps
    icons current without writing on every visit.
-   - It refreshes on every visit, saved or not. This means "Add this app" (in
-     the shell) already finds an icon in storage. Icons of apps that are never
-     saved get removed by cleanup (step 5).
+   - Only saved apps are refreshed. The frame also listens to
+     `storage.onChanged` and refreshes as soon as its own id appears in
+     `sites`. So "Add this app" in the shell gets the icon right away, without
+     the shell and frame messaging each other.
    - It also refreshes when the icon link changes (`MutationObserver` on
      `<head>`), because single-page apps often set their icon after load.
    - The script writes to `chrome.storage` directly, so no message passing to
@@ -107,11 +108,9 @@ node is down or its port changes.
    overwrite it. Clearing the upload unpins it.
 4. **Fallback.** If there's no icon, the tile shows the name's first letter on a
    colour derived from a hash of the id.
-5. **Cleanup.** On `storage.onChanged`, and once at background-script startup,
-   every `icon:<id>` whose id is not in `sites` is deleted locally. Ids removed
-   on another device are only cleaned up once that change has synced.
-   - Exception: the icon of the app open in the current tab is kept, so that
-     "Add this app" can use it.
+5. **Cleanup.** The background script deletes every `icon:<id>` whose id is
+   not in `sites`. It does this on every `sites` change (including removals on
+   other devices, once they have synced) and once at startup.
 
 Failed icon fetches are logged with `console.warn` and the tile keeps the
 current icon or the fallback. They never block the panel.
