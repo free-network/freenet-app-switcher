@@ -11,9 +11,28 @@ Targets the Rust Freenet (freenet.org, freenet-core) only.
 - Apps are web-container contracts served by a gateway at
   `<origin>/v1/contract/web/<contract id>/` (also `/v2/`).
 - The contract id is base58, decoding to 32 bytes.
-- The origin varies: the local node is usually `http://127.0.0.1:7509` (older
-  builds used `50509`), and there are public hosted gateways such as
-  `https://web.freenet.org`.
+- The origin varies. The local node defaults to `http://127.0.0.1:7509` (also
+  `localhost` and `[::1]`). Hosted-mode nodes such as `https://web.freenet.org`
+  and `https://try.freenet.org` serve the same paths.
+- **Every app runs inside a shell page.** A top-level load of an app URL returns
+  a node-generated *shell*: a full-screen
+  `<iframe id="app" sandbox="allow-scripts …">` without `allow-same-origin`,
+  which loads the app from the same path with `?__sandbox=1`.
+  - The app therefore runs at an **opaque origin** and can't touch the shell.
+  - The node refuses top-level loads of `?__sandbox=1` URLs and redirects them
+    to the shell.
+  - Responses from the sandbox are sent with `Access-Control-Allow-Origin: *`.
+  - (Source: freenet-core, `crates/core/src/server/path_handlers.rs` and
+    `client_api.rs`.)
+- **Title:** an injected `title_sync.js` forwards the app's `<title>` to the
+  shell over `postMessage`, so the shell's `document.title` shows the app title
+  shortly after load. Until then it shows `Freenet`.
+- **Icon:** the shell always has its own `<link rel="icon">`, which is the
+  Freenet rabbit as an inline SVG. The app's own `<link rel=icon>` is **not**
+  forwarded. An app can only replace the shell icon by posting a
+  `{__freenet_shell__, type: 'favicon', href}` message (https: or data: only).
+  So the shell's icon is useless for us, and the real icon has to be read from
+  inside the iframe.
 
 So the extension identifies apps by **path**, never by host or port, and stores
 only the **contract id**.
@@ -29,12 +48,20 @@ only the **contract id**.
 ## Permissions
 
 - `storage`
-- Content script matches: `*://*/v1/contract/web/*` and `*://*/v2/contract/web/*`.
-  Leaving out the port matches every port, so every local and hosted gateway
-  works with no setup.
+- Content script matches: `*://*/v1/contract/web/*` and `*://*/v2/contract/web/*`,
+  with `all_frames: true`. Leaving out the port matches every port, so every
+  local and hosted gateway works with no setup.
   - Cost: the install prompt says the extension can read data on all sites.
-- No other host permissions. Only the content script fetches over the network,
-  and only from the origin it is running on.
+- One script, two roles, decided at startup:
+  - **Shell role:** `window === top`. Runs the button and panel.
+  - **App-frame role:** `window.parent === top`, `location.search` contains
+    `__sandbox=1`, and the top window's path has the same contract id. Runs the
+    icon refresh only.
+  - In any other frame (for example an iframe inside an app), the script does
+    nothing.
+- No other host permissions. Only the app-frame role fetches over the network:
+  its own icon, from its own app. That is allowed because the node sends
+  `Access-Control-Allow-Origin: *` on sandbox content.
 
 ## Storage
 
@@ -42,7 +69,7 @@ only the **contract id**.
 |------------------|-------------|---------------------------|--------------------------------------------|
 | `storage.sync`   | `sites`     | `[{id, name}]`, in order  | The list syncs across devices              |
 | `storage.sync`   | `position`  | `{edge, at}`, see "Button position" | Default `{edge: "b", at: 1}` (bottom-right corner) |
-| `storage.local`  | `icon:<id>` | data URL                  | Icons are large and per-device; never synced |
+| `storage.local`  | `icon:<id>` | `{data, pinned}`          | Icons are large and per-device; never synced |
 | `storage.local`  | `gateway`   | last seen gateway origin  | Lets the settings page open apps           |
 
 - A tile links to `<current origin>/v1/contract/web/<id>/`. The same synced list
@@ -58,27 +85,33 @@ only the **contract id**.
 Icons are stored as data URLs. A link to the gateway would break whenever the
 node is down or its port changes.
 
-1. **Refresh on visit.** Every time an app page loads, the content script reads
-   the page's icon: `link[rel~=icon]` (the largest `sizes` wins), otherwise
-   `favicon.ico` relative to the app root. It fetches the icon from the same
-   origin and writes `icon:<id>` only if the data URL differs from the stored
-   one. This keeps icons current without writing on every visit.
-   - Only saved apps get this; unsaved ones are ignored.
-   - The refresh happens on load and on `<link rel=icon>` changes
-     (`MutationObserver` on `<head>`), because single-page apps often set their
-     icon after load.
-2. **Fill missing icons.** When the panel opens on any gateway, every saved app
-   that has no `icon:<id>` gets its icon fetched from that origin. This covers
-   apps that arrived by sync or were added in settings. To find the icon it
-   fetches the app root, parses the HTML with `DOMParser`, and applies the same
-   rule as step 1.
+1. **Refresh on visit** (app-frame role). Every time an app loads, the script
+   reads the app document's icon: `link[rel~=icon]` (the largest `sizes` wins),
+   otherwise `favicon.ico` at the app root. It fetches the icon and writes
+   `icon:<id>` only if the data URL differs from the stored one. This keeps
+   icons current without writing on every visit.
+   - It refreshes on every visit, saved or not. This means "Add this app" (in
+     the shell) already finds an icon in storage. Icons of apps that are never
+     saved get removed by cleanup (step 5).
+   - It also refreshes when the icon link changes (`MutationObserver` on
+     `<head>`), because single-page apps often set their icon after load.
+   - The script writes to `chrome.storage` directly, so no message passing to
+     the shell is needed.
+2. **No pre-fetching of other apps.** Apps that arrive by sync or are added in
+   settings show the fallback letter until they are first visited. Fetching
+   another app's sandbox URL in the background would make the node fetch that
+   contract from the network, and would depend on the internal `__sandbox=1`
+   parameter from outside the shell.
 3. **Uploaded icon.** The settings page accepts an image file. It's stored in
    `icon:<id>` with a flag (`{data, pinned: true}`) so that step 1 doesn't
    overwrite it. Clearing the upload unpins it.
 4. **Fallback.** If there's no icon, the tile shows the name's first letter on a
    colour derived from a hash of the id.
-5. **Cleanup.** When `storage.onChanged` shows ids gone from `sites` (removed on
-   any device), their `icon:<id>` keys are deleted locally.
+5. **Cleanup.** On `storage.onChanged`, and once at background-script startup,
+   every `icon:<id>` whose id is not in `sites` is deleted locally. Ids removed
+   on another device are only cleaned up once that change has synced.
+   - Exception: the icon of the app open in the current tab is kept, so that
+     "Add this app" can use it.
 
 Failed icon fetches are logged with `console.warn` and the tile keeps the
 current icon or the fallback. They never block the panel.
@@ -95,11 +128,19 @@ current icon or the fallback. They never block the panel.
   button toward the centre of the screen, and is clamped inside the viewport.
 - The last tiles are:
   - **"+ Add this app"** or **"− Remove this app"**, depending on whether the
-    current contract is saved. Adding uses `document.title` as the name; it can
-    be renamed in settings.
+    current contract is saved. Adding uses the shell's `document.title` as the
+    name, since the node mirrors the app's title there. If that title is still
+    the default `Freenet`, the name falls back to the first 8 characters of the
+    contract id. It can be renamed in settings.
   - **⚙ Settings**: sends a message to the background script, which calls
     `runtime.openOptionsPage()` (content scripts can't call it themselves).
 - **Closing:** Esc, a click outside, or choosing a tile.
+  - Clicks inside the app iframe never reach the shell document. The shell
+    window gets a `blur` event instead, which also closes the panel.
+- The shell is a full-screen iframe with `overflow: hidden`, so a
+  `position: fixed` host appended to the shell's `<body>` always sits above the
+  app. In hosted mode the node adds a bar to the shell; the button's
+  `z-index` is above it.
 - **Keyboard:** the button is a real `<button>` with an `aria-label`. Tiles are
   links and can be reached with Tab. Focus returns to the button when the panel
   closes.
@@ -162,7 +203,7 @@ manifest.json
 background.js     openOptionsPage on message
 sites.js          parseContractId, getSites/saveSites, getIcon/setIcon/pruneIcons, findIconUrl(doc, base),
                   snapToBorder, positionToCss
-content.js        button (incl. drag), panel, add/remove, icon refresh + fill
+content.js        role switch; shell: button (incl. drag), panel, add/remove; app frame: icon refresh
 options.html/.js  settings page
 sites.test.mjs    node --test: parseContractId, findIconUrl, snapToBorder (corner lock, edge projection, clamping)
 ```
@@ -178,15 +219,18 @@ before `content.js` in the manifest's `js` array and loaded with `<script>` in
   - a `/v1/` or `/v2/` `contract/web/<id>/…` URL on any origin, with any deeper
     path, query or hash
 - Returns the id or `null`.
-- Validates the id as base58 (`[1-9A-HJ-NP-Za-km-z]`), 43–44 characters long
-  (the length of 32 bytes in base58).
+- Validates the id by base58-decoding it (Bitcoin alphabet) and requiring
+  exactly 32 bytes, the same rule the node applies. The decoder is a few lines
+  in `sites.js`, with no dependency.
 
-## Open questions (to check against a running node first)
+## To verify on a running node
 
-- Does the gateway serve the app page directly, or inside a wrapper/iframe? If
-  it uses a wrapper, the content script needs `all_frames: true`, and the title
-  and icon must come from the app's frame, not the wrapper.
-- Does the gateway's own page set a favicon that would hide the app's?
+- Content scripts are injected into the sandboxed (opaque-origin) app iframe in
+  both Chrome and Firefox, and `chrome.storage` works there. The design depends
+  on this; it's the first thing to test.
+- Apps that set their icon only through the shell `favicon` message, with no
+  `<link rel=icon>`, get `favicon.ico` or the fallback. This is fine unless a
+  real app turns out to do it.
 
 ## Out of scope for now
 
